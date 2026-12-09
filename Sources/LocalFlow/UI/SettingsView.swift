@@ -12,6 +12,10 @@ struct SettingsView: View {
 
     @State private var isDownloadingModel = false
     @State private var downloadProgress: String = ""
+    @State private var showAPIKey = false
+    @State private var isTestingAI = false
+    @State private var aiTestMessage: String?
+    @State private var aiTestSucceeded = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,8 +95,60 @@ struct SettingsView: View {
         }
     }
 
-    private var isAgyInstalled: Bool {
-        AntigravitySummarizer.resolveAgyPath(preferred: settings.agyPath) != nil
+    private var activeCLIPathBinding: Binding<String> {
+        Binding(
+            get: { settings.activeCLIPath },
+            set: { settings.activeCLIPath = $0 }
+        )
+    }
+
+    private var activeAIModelBinding: Binding<String> {
+        Binding(
+            get: { settings.activeAIModel },
+            set: { settings.activeAIModel = $0 }
+        )
+    }
+
+    private var activeAPIKeyBinding: Binding<String> {
+        Binding(
+            get: {
+                switch settings.aiProvider {
+                case .anthropicAPI: return settings.anthropicAPIKey
+                case .openAIAPI: return settings.openAIAPIKey
+                case .geminiAPI: return settings.geminiAPIKey
+                default: return ""
+                }
+            },
+            set: { newValue in
+                switch settings.aiProvider {
+                case .anthropicAPI: settings.anthropicAPIKey = newValue
+                case .openAIAPI: settings.openAIAPIKey = newValue
+                case .geminiAPI: settings.geminiAPIKey = newValue
+                default: break
+                }
+            }
+        )
+    }
+
+    private var activeBaseURLBinding: Binding<String> {
+        Binding(
+            get: {
+                switch settings.aiProvider {
+                case .anthropicAPI: return settings.anthropicBaseURL
+                case .openAIAPI: return settings.openAIBaseURL
+                case .geminiAPI: return settings.geminiAPIBaseURL
+                default: return ""
+                }
+            },
+            set: { newValue in
+                switch settings.aiProvider {
+                case .anthropicAPI: settings.anthropicBaseURL = newValue
+                case .openAIAPI: settings.openAIBaseURL = newValue
+                case .geminiAPI: settings.geminiAPIBaseURL = newValue
+                default: break
+                }
+            }
+        )
     }
 
     private var generalTab: some View {
@@ -150,7 +206,7 @@ struct SettingsView: View {
                 Toggle("Mantener texto dictado en el portapapeles tras pegarlo", isOn: $settings.keepInClipboard)
             }
 
-            Section("Modo Email con Antigravity (✨)") {
+            Section("Modo Email con IA (✨)") {
                 Picker("Tecla para dictar email:", selection: $settings.emailHotkey) {
                     ForEach(availableEmailHotkeys) { opt in
                         Text(opt.displayName).tag(opt)
@@ -158,7 +214,7 @@ struct SettingsView: View {
                 }
 
                 if settings.emailHotkey != .disabled {
-                    Text("Mantén pulsada **\(settings.emailHotkey.displayName)** para dictar (o doble toque manos libres): LocalFlow transcribe en local y pasa el texto por Antigravity CLI para eliminar muletillas y formatearlo como un correo profesional antes de pegarlo.")
+                    Text("Mantén pulsada **\(settings.emailHotkey.displayName)** para dictar (o doble toque manos libres): LocalFlow transcribe en local y pasa el texto por **\(settings.aiProvider.shortName)** para eliminar muletillas y formatearlo como un correo profesional antes de pegarlo.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -170,7 +226,11 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
 
-                TextField("Modelo de Antigravity (opcional):", text: $settings.emailAgyModel, prompt: Text("Mismo que Reuniones / Por defecto de agy"))
+                TextField(
+                    "Modelo rápido solo para emails (opcional):",
+                    text: $settings.emailAgyModel,
+                    prompt: Text("Mismo que \(settings.aiProvider.shortName)")
+                )
                     .font(.caption.monospaced())
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -192,22 +252,17 @@ struct SettingsView: View {
                 }
 
                 HStack(spacing: 8) {
-                    Image(systemName: isAgyInstalled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(isAgyInstalled ? .green : .orange)
-                    Text(
-                        isAgyInstalled
-                            ? "Antigravity CLI (agy) detectado y listo para formatear emails."
-                            : "No se encontró agy en \(settings.agyPath). Configura la ruta en Reuniones & IA."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Image(systemName: settings.isActiveAIProviderConfigured ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(settings.isActiveAIProviderConfigured ? .green : .orange)
+                    Text(settings.activeAIProviderStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                     Spacer()
-                    if !isAgyInstalled {
-                        Button("Configurar agy") {
-                            controller.selectedSettingsTab = .meetings
-                        }
-                        .controlSize(.small)
+                    Button("Cambiar proveedor") {
+                        controller.selectedSettingsTab = .meetings
                     }
+                    .controlSize(.small)
                 }
             }
         }
@@ -375,7 +430,152 @@ struct SettingsView: View {
 
     private var meetingsTab: some View {
         Form {
-            Section("Detección automática") {
+            Section("Proveedor de IA (Modo Email y Resúmenes de reuniones)") {
+                Picker("Proveedor activo:", selection: $settings.aiProvider) {
+                    Section("Suscripciones (CLI local · sin coste API extra)") {
+                        ForEach(AIProvider.cliProviders) { provider in
+                            Text(provider.displayName).tag(provider)
+                        }
+                    }
+                    Section("API Key / LLM local") {
+                        ForEach(AIProvider.apiProviders) { provider in
+                            Text(provider.displayName).tag(provider)
+                        }
+                    }
+                }
+                .onChange(of: settings.aiProvider) { _, _ in
+                    aiTestMessage = nil
+                    showAPIKey = false
+                }
+
+                Text(settings.aiProvider.setupHint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if settings.aiProvider.isCLI {
+                    let detectedPath = AIProviderClient.resolveBinaryPath(
+                        for: settings.aiProvider,
+                        preferred: settings.activeCLIPath
+                    )
+                    HStack(spacing: 6) {
+                        TextField(
+                            "Ruta del CLI (opcional):",
+                            text: activeCLIPathBinding,
+                            prompt: Text(detectedPath ?? "Auto-detectar (\(settings.aiProvider.binaryName ?? ""))")
+                        )
+                        .font(.caption.monospaced())
+
+                        if !settings.activeCLIPath.isEmpty {
+                            Button("Auto") {
+                                settings.activeCLIPath = ""
+                            }
+                            .controlSize(.small)
+                            .help("Usar detección automática del binario")
+                        }
+                    }
+
+                    TextField(
+                        "Modelo (opcional):",
+                        text: activeAIModelBinding,
+                        prompt: Text(settings.aiProvider.defaultModelPlaceholder)
+                    )
+                    .font(.caption.monospaced())
+                } else {
+                    HStack(spacing: 6) {
+                        if showAPIKey {
+                            TextField("API Key:", text: activeAPIKeyBinding, prompt: Text("sk-... / AIza..."))
+                                .font(.caption.monospaced())
+                        } else {
+                            SecureField("API Key:", text: activeAPIKeyBinding, prompt: Text("Guardada en Llavero de macOS"))
+                                .font(.caption.monospaced())
+                        }
+                        Button {
+                            showAPIKey.toggle()
+                        } label: {
+                            Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(showAPIKey ? "Ocultar API Key" : "Mostrar API Key")
+                    }
+
+                    TextField(
+                        "Modelo:",
+                        text: activeAIModelBinding,
+                        prompt: Text(settings.aiProvider.defaultModelPlaceholder)
+                    )
+                    .font(.caption.monospaced())
+
+                    TextField(
+                        "Base URL:",
+                        text: activeBaseURLBinding,
+                        prompt: Text(settings.aiProvider.defaultBaseURL)
+                    )
+                    .font(.caption.monospaced())
+
+                    if settings.aiProvider == .openAIAPI {
+                        HStack(spacing: 6) {
+                            Text("Presets rápidos:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button("OpenAI") {
+                                settings.openAIBaseURL = "https://api.openai.com/v1"
+                                settings.openAIModel = "gpt-4.1-mini"
+                            }
+                            .controlSize(.mini)
+                            Button("Ollama local") {
+                                settings.openAIBaseURL = "http://localhost:11434/v1"
+                                settings.openAIModel = "llama3.2"
+                            }
+                            .controlSize(.mini)
+                            Button("OpenRouter") {
+                                settings.openAIBaseURL = "https://openrouter.ai/api/v1"
+                                settings.openAIModel = "anthropic/claude-sonnet-4.5"
+                            }
+                            .controlSize(.mini)
+                            Spacer()
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Image(systemName: settings.isActiveAIProviderConfigured ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(settings.isActiveAIProviderConfigured ? .green : .orange)
+                    Text(settings.activeAIProviderStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer()
+                    Button {
+                        testActiveAIProvider()
+                    } label: {
+                        if isTestingAI {
+                            HStack(spacing: 4) {
+                                ProgressView().controlSize(.mini)
+                                Text("Probando...")
+                            }
+                        } else {
+                            Text("Probar conexión")
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(isTestingAI || !settings.isActiveAIProviderConfigured)
+                }
+
+                if let aiTestMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: aiTestSucceeded ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(aiTestSucceeded ? .green : .red)
+                        Text(aiTestMessage)
+                            .font(.caption)
+                            .foregroundStyle(aiTestSucceeded ? Color.primary : Color.red)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+
+            Section("Detección automática de reuniones") {
                 Toggle("Grabar automáticamente al entrar en Slack, Google Meet, Zoom o Teams", isOn: $settings.autoRecordMeetings)
                 HStack {
                     Text("Carpeta de notas (.md):")
@@ -391,27 +591,45 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Resúmenes con Antigravity CLI (agy)") {
+            Section("Resúmenes de reuniones") {
                 Toggle("Resumir automáticamente al terminar cada reunión", isOn: $settings.autoSummarizeMeetings)
 
-                TextField("Ruta de agy:", text: $settings.agyPath)
-                    .font(.caption.monospaced())
-
-                TextField("Modelo (opcional):", text: $settings.agyModel, prompt: Text("Por defecto de agy"))
-                    .font(.caption.monospaced())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Prompt de resumen:")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Prompt de resumen:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Restaurar por defecto") {
+                            settings.summaryPrompt = AppSettings.defaultSummaryPrompt
+                        }
+                        .controlSize(.mini)
+                        .disabled(settings.summaryPrompt == AppSettings.defaultSummaryPrompt)
+                    }
                     TextEditor(text: $settings.summaryPrompt)
                         .font(.caption)
-                        .frame(height: 85)
+                        .frame(height: 95)
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func testActiveAIProvider() {
+        isTestingAI = true
+        aiTestMessage = nil
+        Task {
+            do {
+                let msg = try await AIProviderClient.testConnection()
+                aiTestSucceeded = true
+                aiTestMessage = msg
+            } catch {
+                aiTestSucceeded = false
+                aiTestMessage = error.localizedDescription
+            }
+            isTestingAI = false
+        }
     }
 
     private var permissionsTab: some View {

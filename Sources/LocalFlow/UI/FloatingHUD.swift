@@ -5,7 +5,7 @@ enum HUDState: Equatable {
     case hidden
     case listening(handsFree: Bool, isEmailMode: Bool = false)
     case transcribing
-    case formattingEmail
+    case formattingEmail(providerName: String)
     case pasted(preview: String)
     case meetingRecording(appName: String, elapsed: String)
     case meetingTranscribing(appName: String)
@@ -144,7 +144,7 @@ struct FloatingHUDView: View {
                 .padding(.vertical, 10)
                 .background(pillBackground)
 
-            case .formattingEmail:
+            case .formattingEmail(let providerName):
                 HStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.small)
@@ -152,7 +152,7 @@ struct FloatingHUDView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 12))
                         .foregroundStyle(.purple)
-                    Text("Formateando email con Antigravity...")
+                    Text("Formateando email con \(providerName)...")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.white)
                 }

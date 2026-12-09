@@ -1,26 +1,23 @@
 import Foundation
 
 enum SummarizerError: LocalizedError {
-    case agyNotFound(String)
     case emptyTranscript
     case executionFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .agyNotFound(let path):
-            return "No se encontró el CLI de Antigravity (agy) en \(path). Verifica la ruta en Ajustes."
         case .emptyTranscript:
             return "La transcripción está vacía; no hay texto que resumir."
         case .executionFailed(let msg):
-            return "Error ejecutando Antigravity CLI: \(msg)"
+            return "Error generando resumen: \(msg)"
         }
     }
 }
 
-/// Calls the local Antigravity CLI (`agy --print`) to summarize a meeting transcript
-/// using the user's selected model (or agy's configured default model).
+/// Summarizes meeting transcripts using whichever AI provider the user configured
+/// in Settings (Antigravity CLI, Claude CLI, Codex CLI, Gemini CLI, Anthropic/OpenAI/Gemini API).
 /// For long meetings (> 55k chars, e.g. 2–4h), automatically uses hierarchical map-reduce
-/// chunking so CLI arguments never exceed macOS ARG_MAX and long discussions stay detailed.
+/// chunking so CLI arguments and model context stay fast and detailed.
 @MainActor
 final class AntigravitySummarizer: ObservableObject {
     static let shared = AntigravitySummarizer()
@@ -29,7 +26,6 @@ final class AntigravitySummarizer: ObservableObject {
     @Published var progressMessage: String?
     @Published var lastError: String?
 
-    /// Safe single-call prompt threshold (well below macOS ARG_MAX ~256KB-1MB)
     private let singlePassMaxChars = 55_000
     private let mapChunkTargetChars = 42_000
 
@@ -42,13 +38,13 @@ final class AntigravitySummarizer: ObservableObject {
         }
 
         let settings = AppSettings.shared
-        let agyPath = Self.resolveAgyPath(preferred: settings.agyPath)
-        guard let agyPath else {
-            throw SummarizerError.agyNotFound(settings.agyPath)
-        }
-
-        let model = settings.agyModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let provider = settings.aiProvider
+        let model = settings.activeAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let promptHeader = settings.summaryPrompt
+        let vocabHint = VocabularyStore.shared.whisperPromptHint
+        let vocabBlock = vocabHint.isEmpty
+            ? ""
+            : "\nVocabulario / nombres propios de referencia (úsalos si aparecen mal transcritos): \(vocabHint)"
 
         summarizingNoteID = note.id
         progressMessage = nil
@@ -61,7 +57,7 @@ final class AntigravitySummarizer: ObservableObject {
         let summary: String
         if transcript.count <= singlePassMaxChars {
             let fullPrompt = """
-            \(promptHeader)
+            \(promptHeader)\(vocabBlock)
 
             ---
             Metadatos de la reunión:
@@ -73,9 +69,9 @@ final class AntigravitySummarizer: ObservableObject {
             Transcripción completa:
             \(transcript)
             """
-            summary = try await Self.runAgyCLI(agyPath: agyPath, model: model, prompt: fullPrompt)
+            summary = try await AIProviderClient.complete(prompt: fullPrompt, lowEffort: false)
         } else {
-            // Hierarchical Map-Reduce for long (2h–4h+) meetings: avoids macOS ARG_MAX and improves recall
+            // Hierarchical Map-Reduce for long (2h–4h+) meetings
             let blocks = Self.splitTranscript(transcript, maxChars: mapChunkTargetChars)
             var partialSummaries: [String] = []
 
@@ -83,7 +79,7 @@ final class AntigravitySummarizer: ObservableObject {
                 progressMessage = "Resumiendo parte \(idx + 1)/\(blocks.count)..."
                 let mapPrompt = """
                 Eres un asistente experto en actas de reuniones largas.
-                A continuación tienes el bloque \(idx + 1) de \(blocks.count) de la reunión "\(note.title)" (\(note.appName), duración total \(note.formattedDuration)).
+                A continuación tienes el bloque \(idx + 1) de \(blocks.count) de la reunión "\(note.title)" (\(note.appName), duración total \(note.formattedDuration)).\(vocabBlock)
                 Extrae en español, de forma concisa y fiel sin inventar nada:
                 - Temas principales tratados en este bloque
                 - Decisiones o acuerdos concretos
@@ -93,7 +89,7 @@ final class AntigravitySummarizer: ObservableObject {
                 Transcripción del bloque \(idx + 1)/\(blocks.count):
                 \(block)
                 """
-                let partial = try await Self.runAgyCLI(agyPath: agyPath, model: model, prompt: mapPrompt)
+                let partial = try await AIProviderClient.complete(prompt: mapPrompt, lowEffort: false)
                 partialSummaries.append("### Bloque \(idx + 1)/\(blocks.count)\n\(partial)")
             }
 
@@ -104,7 +100,7 @@ final class AntigravitySummarizer: ObservableObject {
             }
 
             let reducePrompt = """
-            \(promptHeader)
+            \(promptHeader)\(vocabBlock)
 
             ---
             Metadatos de la reunión:
@@ -117,10 +113,10 @@ final class AntigravitySummarizer: ObservableObject {
 
             \(combined)
             """
-            summary = try await Self.runAgyCLI(agyPath: agyPath, model: model, prompt: reducePrompt)
+            summary = try await AIProviderClient.complete(prompt: reducePrompt, lowEffort: false)
         }
 
-        let modelLabel = model.isEmpty ? "Antigravity" : model
+        let modelLabel = model.isEmpty ? provider.shortName : "\(provider.shortName) · \(model)"
         NoteStore.shared.updateSummary(noteID: note.id, summary: summary, model: modelLabel)
         return summary
     }
@@ -156,98 +152,5 @@ final class AntigravitySummarizer: ObservableObject {
             chunks.append(current)
         }
         return chunks
-    }
-
-    static func resolveAgyPath(preferred: String) -> String? {
-        let candidates = [
-            preferred,
-            NSHomeDirectory() + "/.local/bin/agy",
-            "/opt/homebrew/bin/agy",
-            "/usr/local/bin/agy"
-        ]
-        return candidates.first { !$0.isEmpty && FileManager.default.isExecutableFile(atPath: $0) }
-    }
-
-    static func runAgyCLI(
-        agyPath: String,
-        model: String,
-        prompt: String,
-        effort: String? = nil
-    ) async throws -> String {
-        do {
-            return try await executeAgyCLI(agyPath: agyPath, model: model, prompt: prompt, effort: effort)
-        } catch {
-            // If an optional --effort flag is unsupported by an older agy or model, retry cleanly without it
-            if effort != nil {
-                return try await executeAgyCLI(agyPath: agyPath, model: model, prompt: prompt, effort: nil)
-            }
-            throw error
-        }
-    }
-
-    private static func executeAgyCLI(
-        agyPath: String,
-        model: String,
-        prompt: String,
-        effort: String?
-    ) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: agyPath)
-
-                var args = [
-                    "--disable-slash-commands",
-                    "--output-format", "text"
-                ]
-                if !model.isEmpty {
-                    args.append(contentsOf: ["--model", model])
-                }
-                if let effort, !effort.isEmpty {
-                    args.append(contentsOf: ["--effort", effort])
-                }
-                args.append("--print=\(prompt)")
-
-                let stdoutPipe = Pipe()
-                let stderrPipe = Pipe()
-
-                process.arguments = args
-                process.standardInput = FileHandle.nullDevice
-                process.standardOutput = stdoutPipe
-                process.standardError = stderrPipe
-
-                // Ensure GUI app inherits PATH containing Homebrew & ~/.local/bin
-                var env = ProcessInfo.processInfo.environment
-                let extraPaths = [
-                    NSHomeDirectory() + "/.local/bin",
-                    "/opt/homebrew/bin",
-                    "/usr/local/bin",
-                    "/usr/bin",
-                    "/bin"
-                ].joined(separator: ":")
-                env["PATH"] = extraPaths + ":" + (env["PATH"] ?? "")
-                process.environment = env
-
-                do {
-                    try process.run()
-
-                    let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                    let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                    process.waitUntilExit()
-
-                    let output = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-                    if process.terminationStatus == 0 && !output.isEmpty {
-                        continuation.resume(returning: output)
-                    } else {
-                        let msg = errText.isEmpty ? "Código de salida \(process.terminationStatus)" : errText
-                        continuation.resume(throwing: SummarizerError.executionFailed(msg))
-                    }
-                } catch {
-                    continuation.resume(throwing: SummarizerError.executionFailed(error.localizedDescription))
-                }
-            }
-        }
     }
 }

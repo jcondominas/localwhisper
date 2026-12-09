@@ -1,6 +1,6 @@
 # LocalFlow
 
-A custom, local, privacy-first **macOS (Apple Silicon)** app for instant `Fn`-key dictation, AI-formatted email dictation via Antigravity CLI (`agy`), automatic meeting recording, and one-click meeting summaries.
+A custom, local, privacy-first **macOS (Apple Silicon)** app for instant `Fn`-key dictation, AI-formatted email dictation, automatic meeting recording, and one-click meeting summaries — using your own AI subscription CLI (`agy`, `claude`, `codex`, `gemini`) or API key (Anthropic, OpenAI, Gemini, Ollama, OpenRouter).
 
 ---
 
@@ -19,11 +19,12 @@ A custom, local, privacy-first **macOS (Apple Silicon)** app for instant `Fn`-ke
    * Switch between **Cohere Transcribe 2.0 Nano (MLX, ~560 MB)**, **Cohere Transcribe 2.0 (MLX, ~2.57 GB)** (with **Clean** or **Verbatim** modes), and **Whisper `large-v3-turbo` (Metal)** (100+ languages incl. Catalan) in **Settings → Motor IA**.
    * Customize the trigger key (`Fn`, `Right Option`, `Right Command`) and language in **Settings**.
 
-3. **AI Email Mode via Antigravity CLI (`agy`)**
-   * **Dedicated email hotkey (`Right Option ⌥` by default, configurable or disableable):** hold to dictate (or double-tap for hands-free) → transcribes locally, then calls `agy` to strip fillers/pauses, add proper paragraphs, punctuation, parentheses, and natural connectors before pasting a ready-to-send work email.
+3. **AI Email Mode (bring your own AI subscription or API key)**
+   * **Dedicated email hotkey (`Right Option ⌥` by default, configurable or disableable):** hold to dictate (or double-tap for hands-free) → transcribes locally, then passes the transcript through your configured AI provider to strip fillers/pauses, add proper paragraphs, punctuation, parentheses, and natural connectors before pasting a ready-to-send work email.
    * **One-click ✨ Email formatting in History & Menu Bar:** convert any previous dictation into a polished email and copy it to the clipboard (with `↩` undo to restore the original raw transcript).
-   * **Tone switcher & customizable prompt:** toggle between **Formal** and **Profesional cercano**, customize the email prompt, and optionally set a dedicated `agy` model in **Settings → Dictado**.
-   * **Graceful fallback:** if `agy` is unavailable or offline, LocalFlow automatically falls back to pasting and saving the raw local transcript so you never lose a dictation.
+   * **Tone switcher & customizable prompt:** toggle between **Formal** and **Profesional cercano**, customize the email prompt, and optionally set a fast model override in **Settings → Dictado**.
+   * **Personal dictionary awareness:** enabled dictionary terms are also provided as spelling hints to the AI provider.
+   * **Graceful fallback:** if your AI provider is unavailable or offline, LocalFlow automatically falls back to pasting and saving the raw local transcript so you never lose a dictation.
 
 4. **Automatic meeting detection & dual-track recording**
    * Automatically detects when you join **Google Meet, Slack Huddle, Zoom, Microsoft Teams, FaceTime, Discord, or Webex** (no virtual audio drivers and no bots joining your call).
@@ -31,10 +32,12 @@ A custom, local, privacy-first **macOS (Apple Silicon)** app for instant `Fn`-ke
    * Merges both tracks chronologically into Markdown notes saved in `~/Documents/LocalFlow/Meetings/`.
    * Also includes a manual record button for in-person meetings or any other app.
 
-5. **One-click summaries via Antigravity CLI (`agy`)**
-   * From **Meeting Notes**, click **✨ Summarize** (uses your default `agy` model or an optional model ID set in Settings).
-   * Generates a structured summary (*Executive Summary, Key Points, Decisions, and Action Items*) and saves it directly into the same `.md` file.
-   * Also available from the terminal:
+5. **One-click meeting summaries & flexible AI providers**
+   * Configure your preferred AI provider in **Settings → Reuniones & IA** (with a one-click **Test connection** button):
+     * **Subscription CLIs (no extra API cost):** **Antigravity (`agy`)**, **Claude Code (`claude`)** (Claude Pro/Max), **Codex (`codex`)** (ChatGPT Plus/Pro), and **Gemini CLI (`gemini`)**.
+     * **API Key / Local LLM (stored securely in macOS Keychain):** **Anthropic API**, **OpenAI / OpenAI-compatible** (ChatGPT, **Ollama**, LM Studio, OpenRouter), and **Google Gemini API**.
+   * From **Meeting Notes**, click **✨ Resumir** to generate a structured summary (*Executive Summary, Key Points, Decisions, and Action Items*) saved directly into the same `.md` file.
+   * Also available from the terminal (`agy`):
      ```bash
      ./scripts/summarize_meeting.sh ~/Documents/LocalFlow/Meetings/<note>.md
      ```
@@ -56,7 +59,7 @@ A custom, local, privacy-first **macOS (Apple Silicon)** app for instant `Fn`-ke
 * **macOS 14+** (Apple Silicon M1/M2/M3/M4 recommended for MLX/Metal acceleration).
 * **Homebrew** ([brew.sh](https://brew.sh)).
 * **Xcode Command Line Tools** (`xcode-select --install`).
-* *(Optional, only for AI summaries)*: **Antigravity CLI (`agy`)** installed and signed in. Dictation and meeting transcription work 100% locally without `agy`.
+* *(Optional, only for AI Email Mode & meeting summaries)*: any supported subscription CLI (`agy`, `claude`, `codex`, `gemini`) **or** an API key (Anthropic, OpenAI, Gemini, OpenRouter) / local Ollama endpoint. Dictation and meeting transcription work 100% locally without any AI provider.
 
 #### Clone & run setup
 ```bash
@@ -109,13 +112,15 @@ git pull
 ## Project structure
 
 * `Sources/LocalFlow/Core/HotkeyMonitor.swift` — Global hotkey monitor for normal dictation (`Fn`) and dedicated AI Email dictation (`Right Option ⌥`), supporting press-and-hold & double-tap hands-free.
-* `Sources/LocalFlow/Core/AntigravityEmailFormatter.swift` — Headless `agy --print` formatter that turns raw voice dictations into structured work emails with selectable tone and custom prompt.
+* `Sources/LocalFlow/Core/AIProviderClient.swift` — Unified multi-provider AI client supporting subscription CLIs (`agy`, `claude`, `codex`, `gemini`) and direct HTTP APIs (Anthropic, OpenAI/Ollama/OpenRouter, Google Gemini) with automatic PATH/NVM binary discovery.
+* `Sources/LocalFlow/Core/KeychainHelper.swift` — macOS Keychain storage for AI provider API keys.
+* `Sources/LocalFlow/Core/AntigravityEmailFormatter.swift` — AI formatter that turns raw voice dictations into structured work emails with selectable tone, personal dictionary hints, and custom prompt.
 * `Sources/LocalFlow/Core/CohereServerManager.swift` — Local **Cohere Transcribe 2.0 / Nano** server manager via `mlx-audio` (Apple Silicon MLX).
 * `Sources/LocalFlow/Core/WhisperServerManager.swift` — Local `whisper-server` (Metal GPU) manager with silence/hallucination filtering.
 * `Sources/LocalFlow/Core/TranscriptionManager.swift` — Unified router between Cohere MLX and Whisper (with automatic fallback for unsupported languages).
 * `Sources/LocalFlow/Core/MeetingDetector.swift` — Automatic meeting detection for Google Meet, Slack Huddle, Zoom, Teams, FaceTime, Discord, and Webex.
 * `Sources/LocalFlow/Core/MeetingRecorder.swift` — Dual-track recording (`AVAudioRecorder` + `ScreenCaptureKit`), native `afconvert` conversion, and chronological merging.
-* `Sources/LocalFlow/Core/AntigravitySummarizer.swift` — Headless `agy --print` wrapper with hierarchical map-reduce chunking for long meetings.
+* `Sources/LocalFlow/Core/AntigravitySummarizer.swift` — Meeting summarizer with hierarchical map-reduce chunking for long meetings.
 * `Sources/LocalFlow/UI/` — Menu bar popover, floating HUD pill, Hub dashboard, Meeting Notes, and Settings.
 * `scripts/` — `setup.sh`, `download_model.sh`, `install_cohere_mlx.sh`, `cohere_mlx_server.py`, `build_app.sh`, `build_dmg.sh`, and `summarize_meeting.sh`.
 

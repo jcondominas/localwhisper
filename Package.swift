@@ -19,7 +19,8 @@ let package = Package(
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("Carbon"),
-                .linkedFramework("UserNotifications")
+                .linkedFramework("UserNotifications"),
+                .linkedFramework("Security")
             ]
         )
     ]

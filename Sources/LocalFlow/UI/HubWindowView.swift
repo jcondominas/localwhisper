@@ -337,7 +337,7 @@ struct HomeHubView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.purple.opacity(0.35)))
                             }
                             .buttonStyle(.plain)
-                            .help("Modo Email con Antigravity (\(settings.emailHotkey.displayName)) · Tono: \(settings.emailTone.displayName)")
+                            .help("Modo Email con \(settings.aiProvider.shortName) (\(settings.emailHotkey.displayName)) · Tono: \(settings.emailTone.displayName)")
                         }
                     }
                 }
@@ -416,7 +416,7 @@ struct HomeHubView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 146)
-                        .help("Tono usado al formatear emails con Antigravity (Formal vs Profesional cercano)")
+                        .help("Tono usado al formatear emails con \(settings.aiProvider.shortName) (Formal vs Profesional cercano)")
 
                         Toggle(isOn: $onlyStarred) {
                             Label("Favoritos", systemImage: onlyStarred ? "star.fill" : "star")
@@ -647,7 +647,7 @@ struct HomeHubView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(emailFormatter.formattingEntryID != nil)
-                .help("Formatear como email (\(settings.emailTone.displayName)) con Antigravity y copiar al portapapeles. Clic derecho para elegir tono.")
+                .help("Formatear como email (\(settings.emailTone.displayName)) con \(settings.aiProvider.shortName) y copiar al portapapeles. Clic derecho para elegir tono.")
                 .contextMenu {
                     Button {
                         formatEntryAsEmail(entry, tone: .formal)

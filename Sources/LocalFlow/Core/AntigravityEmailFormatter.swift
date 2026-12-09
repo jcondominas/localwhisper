@@ -1,9 +1,9 @@
 import Foundation
 import AppKit
 
-/// Uses the local Antigravity CLI (`agy --print`) to turn a raw voice dictation
-/// into a clean, well-structured work email with proper paragraphs, punctuation,
-/// connectors, and tone.
+/// Uses the configured AI provider (Antigravity CLI, Claude CLI, Codex CLI, Gemini CLI,
+/// or Anthropic/OpenAI/Gemini API) to turn a raw voice dictation into a clean,
+/// well-structured work email with proper paragraphs, punctuation, connectors, and tone.
 @MainActor
 final class AntigravityEmailFormatter: ObservableObject {
     static let shared = AntigravityEmailFormatter()
@@ -14,7 +14,7 @@ final class AntigravityEmailFormatter: ObservableObject {
 
     private init() {}
 
-    /// Formats raw dictated speech into a polished email using Antigravity CLI.
+    /// Formats raw dictated speech into a polished email using the active AI provider.
     func formatEmail(
         rawText: String,
         tone: EmailTone? = nil,
@@ -26,29 +26,24 @@ final class AntigravityEmailFormatter: ObservableObject {
         }
 
         let settings = AppSettings.shared
-        let agyPath = AntigravitySummarizer.resolveAgyPath(preferred: settings.agyPath)
-        guard let agyPath else {
-            throw SummarizerError.agyNotFound(settings.agyPath)
-        }
-
-        let preferredEmailModel = settings.emailAgyModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallbackModel = settings.agyModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        let model = preferredEmailModel.isEmpty ? fallbackModel : preferredEmailModel
-
         let resolvedTone = tone ?? settings.emailTone
         let customPrompt = settings.emailPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let promptHeader = customPrompt.isEmpty ? AppSettings.defaultEmailPrompt : customPrompt
 
-        var contextLine = ""
+        var extraContext = ""
         if let app = targetAppName?.trimmingCharacters(in: .whitespacesAndNewlines), !app.isEmpty, app != "macOS" {
-            contextLine = "\nAplicación destino: \(app)"
+            extraContext += "\nAplicación destino: \(app)"
+        }
+        let vocabHint = VocabularyStore.shared.whisperPromptHint
+        if !vocabHint.isEmpty {
+            extraContext += "\nVocabulario / nombres propios de referencia (corrige su ortografía si aparecen parecidos): \(vocabHint)"
         }
 
         let fullPrompt = """
         \(promptHeader)
 
         Tono requerido:
-        \(resolvedTone.promptGuidance)\(contextLine)
+        \(resolvedTone.promptGuidance)\(extraContext)
 
         ---
         Dictado de voz original (reescríbelo como correo electrónico siguiendo las instrucciones anteriores y responde únicamente con el correo final):
@@ -57,11 +52,10 @@ final class AntigravityEmailFormatter: ObservableObject {
         \"\"\"
         """
 
-        let rawOutput = try await AntigravitySummarizer.runAgyCLI(
-            agyPath: agyPath,
-            model: model,
+        let rawOutput = try await AIProviderClient.complete(
             prompt: fullPrompt,
-            effort: "low"
+            modelOverride: settings.emailAgyModel,
+            lowEffort: true
         )
 
         return Self.cleanModelOutput(rawOutput)
@@ -94,7 +88,7 @@ final class AntigravityEmailFormatter: ObservableObject {
         }
     }
 
-    /// Strips accidental Markdown code fences or outer quotes if the model wrapped the email.
+    /// Strips accidental Markdown code fences if the model wrapped the email.
     private static func cleanModelOutput(_ text: String) -> String {
         var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if result.hasPrefix("```") {

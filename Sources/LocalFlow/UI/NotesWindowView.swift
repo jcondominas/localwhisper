@@ -213,7 +213,7 @@ struct NotesWindowView: View {
             ContentUnavailableView(
                 "Sin notas de reuniones todavía",
                 systemImage: "waveform.badge.mic",
-                description: Text("Cuando entres en Slack, Google Meet o Zoom (o pulses Grabar reunión), la transcripción aparecerá aquí lista para resumir con Antigravity.")
+                description: Text("Cuando entres en Slack, Google Meet o Zoom (o pulses Grabar reunión), la transcripción aparecerá aquí lista para resumir con \(settings.aiProvider.shortName).")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -276,9 +276,15 @@ struct NotesWindowView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-                // Row 3: Antigravity Summarize bar + Copy buttons
+                // Row 3: AI Summarize bar + Copy buttons
                 HStack(spacing: 8) {
-                    TextField("Modelo (por defecto de agy)", text: $settings.agyModel)
+                    TextField(
+                        settings.aiProvider.defaultModelPlaceholder,
+                        text: Binding(
+                            get: { settings.activeAIModel },
+                            set: { settings.activeAIModel = $0 }
+                        )
+                    )
                         .textFieldStyle(.roundedBorder)
                         .font(.caption.monospaced())
                         .frame(width: 195)
@@ -299,7 +305,7 @@ struct NotesWindowView: View {
                                 Text(summarizer.progressMessage ?? "Resumiendo...")
                             } else {
                                 Image(systemName: "sparkles")
-                                Text(note.summary == nil ? "Resumir con Antigravity" : "Regenerar")
+                                Text(note.summary == nil ? "Resumir con \(settings.aiProvider.shortName)" : "Regenerar")
                             }
                         }
                     }
@@ -375,7 +381,7 @@ struct NotesWindowView: View {
                 if isSummarizing {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Ejecutando `agy --print` con \(settings.agyModel.isEmpty ? "modelo por defecto" : settings.agyModel)...")
+                        Text("Resumiendo con \(settings.aiProvider.shortName)\(settings.activeAIModel.isEmpty ? "" : " (\(settings.activeAIModel))")...")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -390,7 +396,7 @@ struct NotesWindowView: View {
                         Image(systemName: "sparkles.rectangle.stack")
                             .font(.largeTitle)
                             .foregroundStyle(.secondary)
-                        Text("Pulsa **Resumir con Antigravity** arriba para generar un resumen estructurado con decisiones y action items.")
+                        Text("Pulsa **Resumir con \(settings.aiProvider.shortName)** arriba para generar un resumen estructurado con decisiones y action items.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)

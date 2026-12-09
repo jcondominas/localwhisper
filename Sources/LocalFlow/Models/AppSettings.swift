@@ -160,6 +160,123 @@ enum CohereTranscriptMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum AIProvider: String, CaseIterable, Identifiable {
+    // Subscription CLIs (use your existing Pro/Plus/Google/Antigravity plan)
+    case antigravityCLI = "antigravity_cli"
+    case claudeCLI = "claude_cli"
+    case codexCLI = "codex_cli"
+    case geminiCLI = "gemini_cli"
+    // Direct APIs / Local OpenAI-compatible servers (BYOK or Ollama/LM Studio)
+    case anthropicAPI = "anthropic_api"
+    case openAIAPI = "openai_api"
+    case geminiAPI = "gemini_api"
+
+    var id: String { rawValue }
+
+    var isCLI: Bool {
+        switch self {
+        case .antigravityCLI, .claudeCLI, .codexCLI, .geminiCLI:
+            return true
+        case .anthropicAPI, .openAIAPI, .geminiAPI:
+            return false
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .antigravityCLI: return "Antigravity CLI (agy)"
+        case .claudeCLI: return "Claude Code CLI (suscripción Claude)"
+        case .codexCLI: return "Codex CLI (suscripción ChatGPT)"
+        case .geminiCLI: return "Gemini CLI (cuenta Google)"
+        case .anthropicAPI: return "Anthropic API (Claude · API Key)"
+        case .openAIAPI: return "OpenAI / Compatible (ChatGPT, Ollama, OpenRouter)"
+        case .geminiAPI: return "Google Gemini API (API Key)"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .antigravityCLI: return "Antigravity"
+        case .claudeCLI: return "Claude CLI"
+        case .codexCLI: return "Codex"
+        case .geminiCLI: return "Gemini CLI"
+        case .anthropicAPI: return "Claude API"
+        case .openAIAPI: return "OpenAI"
+        case .geminiAPI: return "Gemini API"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .antigravityCLI: return "Usa tu sesión local de Antigravity (agy)"
+        case .claudeCLI: return "Usa tu suscripción Claude Pro/Max con `claude -p`"
+        case .codexCLI: return "Usa tu suscripción ChatGPT Plus/Pro con `codex exec`"
+        case .geminiCLI: return "Usa tu cuenta de Google con `gemini`"
+        case .anthropicAPI: return "Conexión directa a api.anthropic.com con API Key"
+        case .openAIAPI: return "API Key de OpenAI, OpenRouter o servidor local (Ollama / LM Studio)"
+        case .geminiAPI: return "Conexión directa a Gemini API (Google AI Studio)"
+        }
+    }
+
+    var binaryName: String? {
+        switch self {
+        case .antigravityCLI: return "agy"
+        case .claudeCLI: return "claude"
+        case .codexCLI: return "codex"
+        case .geminiCLI: return "gemini"
+        case .anthropicAPI, .openAIAPI, .geminiAPI: return nil
+        }
+    }
+
+    var setupHint: String {
+        switch self {
+        case .antigravityCLI:
+            return "Inicia sesión en Antigravity CLI (`agy`) una vez en Terminal."
+        case .claudeCLI:
+            return "Instala Claude Code (`npm i -g @anthropic-ai/claude-code` o instalador nativo) e inicia sesión con `claude`."
+        case .codexCLI:
+            return "Instala Codex (`npm i -g @openai/codex`) e inicia sesión con tu cuenta de ChatGPT usando `codex login`."
+        case .geminiCLI:
+            return "Instala Gemini CLI (`npm i -g @google/gemini-cli`) e inicia sesión con `gemini`."
+        case .anthropicAPI:
+            return "Obtén tu API Key en console.anthropic.com. Se guarda de forma segura en el Llavero de macOS."
+        case .openAIAPI:
+            return "Usa tu API Key de platform.openai.com, o cambia la Base URL para Ollama (`http://localhost:11434/v1`) u OpenRouter."
+        case .geminiAPI:
+            return "Obtén tu API Key en aistudio.google.com. Se guarda de forma segura en el Llavero de macOS."
+        }
+    }
+
+    var defaultModelPlaceholder: String {
+        switch self {
+        case .antigravityCLI: return "Por defecto de agy"
+        case .claudeCLI: return "Por defecto de claude (ej. sonnet, haiku)"
+        case .codexCLI: return "Por defecto de codex (ej. gpt-5.4-mini)"
+        case .geminiCLI: return "Por defecto de gemini (ej. gemini-2.5-flash)"
+        case .anthropicAPI: return "claude-sonnet-4-5"
+        case .openAIAPI: return "gpt-4.1-mini"
+        case .geminiAPI: return "gemini-2.5-flash"
+        }
+    }
+
+    var defaultBaseURL: String {
+        switch self {
+        case .anthropicAPI: return "https://api.anthropic.com/v1"
+        case .openAIAPI: return "https://api.openai.com/v1"
+        case .geminiAPI: return "https://generativelanguage.googleapis.com/v1beta"
+        default: return ""
+        }
+    }
+
+    static var cliProviders: [AIProvider] {
+        [.antigravityCLI, .claudeCLI, .codexCLI, .geminiCLI]
+    }
+
+    static var apiProviders: [AIProvider] {
+        [.anthropicAPI, .openAIAPI, .geminiAPI]
+    }
+}
+
 @MainActor
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
@@ -224,6 +341,11 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(autoSummarizeMeetings, forKey: "autoSummarizeMeetings") }
     }
 
+    /// Active AI provider for email formatting and meeting summaries
+    @Published var aiProvider: AIProvider {
+        didSet { UserDefaults.standard.set(aiProvider.rawValue, forKey: "aiProvider") }
+    }
+
     /// Antigravity CLI path
     @Published var agyPath: String {
         didSet { UserDefaults.standard.set(agyPath, forKey: "agyPath") }
@@ -232,6 +354,63 @@ final class AppSettings: ObservableObject {
     /// Optional Antigravity model ID (empty string uses agy's configured default model)
     @Published var agyModel: String {
         didSet { UserDefaults.standard.set(agyModel, forKey: "agyModel") }
+    }
+
+    /// Claude Code CLI path & optional model
+    @Published var claudeCLIPath: String {
+        didSet { UserDefaults.standard.set(claudeCLIPath, forKey: "claudeCLIPath") }
+    }
+    @Published var claudeCLIModel: String {
+        didSet { UserDefaults.standard.set(claudeCLIModel, forKey: "claudeCLIModel") }
+    }
+
+    /// OpenAI Codex CLI path & optional model
+    @Published var codexCLIPath: String {
+        didSet { UserDefaults.standard.set(codexCLIPath, forKey: "codexCLIPath") }
+    }
+    @Published var codexCLIModel: String {
+        didSet { UserDefaults.standard.set(codexCLIModel, forKey: "codexCLIModel") }
+    }
+
+    /// Google Gemini CLI path & optional model
+    @Published var geminiCLIPath: String {
+        didSet { UserDefaults.standard.set(geminiCLIPath, forKey: "geminiCLIPath") }
+    }
+    @Published var geminiCLIModel: String {
+        didSet { UserDefaults.standard.set(geminiCLIModel, forKey: "geminiCLIModel") }
+    }
+
+    /// Anthropic API config (API key stored in macOS Keychain)
+    @Published var anthropicAPIKey: String {
+        didSet { KeychainHelper.save(anthropicAPIKey, account: AIProvider.anthropicAPI.rawValue) }
+    }
+    @Published var anthropicModel: String {
+        didSet { UserDefaults.standard.set(anthropicModel, forKey: "anthropicModel") }
+    }
+    @Published var anthropicBaseURL: String {
+        didSet { UserDefaults.standard.set(anthropicBaseURL, forKey: "anthropicBaseURL") }
+    }
+
+    /// OpenAI / OpenAI-compatible API config (API key stored in macOS Keychain)
+    @Published var openAIAPIKey: String {
+        didSet { KeychainHelper.save(openAIAPIKey, account: AIProvider.openAIAPI.rawValue) }
+    }
+    @Published var openAIModel: String {
+        didSet { UserDefaults.standard.set(openAIModel, forKey: "openAIModel") }
+    }
+    @Published var openAIBaseURL: String {
+        didSet { UserDefaults.standard.set(openAIBaseURL, forKey: "openAIBaseURL") }
+    }
+
+    /// Google Gemini API config (API key stored in macOS Keychain)
+    @Published var geminiAPIKey: String {
+        didSet { KeychainHelper.save(geminiAPIKey, account: AIProvider.geminiAPI.rawValue) }
+    }
+    @Published var geminiAPIModel: String {
+        didSet { UserDefaults.standard.set(geminiAPIModel, forKey: "geminiAPIModel") }
+    }
+    @Published var geminiAPIBaseURL: String {
+        didSet { UserDefaults.standard.set(geminiAPIBaseURL, forKey: "geminiAPIBaseURL") }
     }
 
     /// Keep dictated text in clipboard after pasting into focused input
@@ -352,14 +531,122 @@ final class AppSettings: ObservableObject {
         self.whisperModelPath = defaults.string(forKey: "whisperModelPath") ?? Self.defaultModelPath
         self.autoRecordMeetings = defaults.object(forKey: "autoRecordMeetings") as? Bool ?? true
         self.autoSummarizeMeetings = defaults.object(forKey: "autoSummarizeMeetings") as? Bool ?? true
+        let savedProvider = defaults.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:))
+        self.aiProvider = savedProvider ?? .antigravityCLI
         self.agyPath = defaults.string(forKey: "agyPath") ?? (NSHomeDirectory() + "/.local/bin/agy")
         self.agyModel = defaults.string(forKey: "agyModel") ?? ""
+        self.claudeCLIPath = defaults.string(forKey: "claudeCLIPath") ?? ""
+        self.claudeCLIModel = defaults.string(forKey: "claudeCLIModel") ?? ""
+        self.codexCLIPath = defaults.string(forKey: "codexCLIPath") ?? ""
+        self.codexCLIModel = defaults.string(forKey: "codexCLIModel") ?? ""
+        self.geminiCLIPath = defaults.string(forKey: "geminiCLIPath") ?? ""
+        self.geminiCLIModel = defaults.string(forKey: "geminiCLIModel") ?? ""
+        self.anthropicAPIKey = KeychainHelper.load(account: AIProvider.anthropicAPI.rawValue)
+        self.anthropicModel = defaults.string(forKey: "anthropicModel") ?? "claude-sonnet-4-5"
+        self.anthropicBaseURL = defaults.string(forKey: "anthropicBaseURL") ?? AIProvider.anthropicAPI.defaultBaseURL
+        self.openAIAPIKey = KeychainHelper.load(account: AIProvider.openAIAPI.rawValue)
+        self.openAIModel = defaults.string(forKey: "openAIModel") ?? "gpt-4.1-mini"
+        self.openAIBaseURL = defaults.string(forKey: "openAIBaseURL") ?? AIProvider.openAIAPI.defaultBaseURL
+        self.geminiAPIKey = KeychainHelper.load(account: AIProvider.geminiAPI.rawValue)
+        self.geminiAPIModel = defaults.string(forKey: "geminiAPIModel") ?? "gemini-2.5-flash"
+        self.geminiAPIBaseURL = defaults.string(forKey: "geminiAPIBaseURL") ?? AIProvider.geminiAPI.defaultBaseURL
         self.keepInClipboard = defaults.object(forKey: "keepInClipboard") as? Bool ?? true
         self.summaryPrompt = defaults.string(forKey: "summaryPrompt") ?? Self.defaultSummaryPrompt
         self.notesDirectory = defaults.string(forKey: "notesDirectory") ?? Self.defaultNotesDir
 
         try? FileManager.default.createDirectory(at: Self.defaultModelsDir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(atPath: self.notesDirectory, withIntermediateDirectories: true)
+    }
+
+    /// Active model string for the currently selected AIProvider
+    var activeAIModel: String {
+        get {
+            switch aiProvider {
+            case .antigravityCLI: return agyModel
+            case .claudeCLI: return claudeCLIModel
+            case .codexCLI: return codexCLIModel
+            case .geminiCLI: return geminiCLIModel
+            case .anthropicAPI: return anthropicModel
+            case .openAIAPI: return openAIModel
+            case .geminiAPI: return geminiAPIModel
+            }
+        }
+        set {
+            switch aiProvider {
+            case .antigravityCLI: agyModel = newValue
+            case .claudeCLI: claudeCLIModel = newValue
+            case .codexCLI: codexCLIModel = newValue
+            case .geminiCLI: geminiCLIModel = newValue
+            case .anthropicAPI: anthropicModel = newValue
+            case .openAIAPI: openAIModel = newValue
+            case .geminiAPI: geminiAPIModel = newValue
+            }
+        }
+    }
+
+    var activeCLIPath: String {
+        get {
+            switch aiProvider {
+            case .antigravityCLI: return agyPath
+            case .claudeCLI: return claudeCLIPath
+            case .codexCLI: return codexCLIPath
+            case .geminiCLI: return geminiCLIPath
+            case .anthropicAPI, .openAIAPI, .geminiAPI: return ""
+            }
+        }
+        set {
+            switch aiProvider {
+            case .antigravityCLI: agyPath = newValue
+            case .claudeCLI: claudeCLIPath = newValue
+            case .codexCLI: codexCLIPath = newValue
+            case .geminiCLI: geminiCLIPath = newValue
+            case .anthropicAPI, .openAIAPI, .geminiAPI: break
+            }
+        }
+    }
+
+    var isActiveAIProviderConfigured: Bool {
+        switch aiProvider {
+        case .antigravityCLI, .claudeCLI, .codexCLI, .geminiCLI:
+            return AIProviderClient.resolveBinaryPath(for: aiProvider, preferred: activeCLIPath) != nil
+        case .anthropicAPI:
+            return !anthropicAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .geminiAPI:
+            return !geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .openAIAPI:
+            let base = openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isLocal = base.contains("localhost") || base.contains("127.0.0.1") || base.contains("::1")
+            return isLocal || !openAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    var activeAIProviderStatusText: String {
+        switch aiProvider {
+        case .antigravityCLI, .claudeCLI, .codexCLI, .geminiCLI:
+            if let path = AIProviderClient.resolveBinaryPath(for: aiProvider, preferred: activeCLIPath) {
+                return "\(aiProvider.shortName) detectado en \(path)"
+            }
+            let bin = aiProvider.binaryName ?? "CLI"
+            return "No se encontró el binario `\(bin)`. Instálalo o indica su ruta en Reuniones & IA."
+        case .anthropicAPI:
+            return anthropicAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Falta tu API Key de Anthropic (configúrala en Reuniones & IA)."
+                : "Anthropic API configurada (\(anthropicModel.isEmpty ? aiProvider.defaultModelPlaceholder : anthropicModel))."
+        case .geminiAPI:
+            return geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Falta tu API Key de Google Gemini (configúrala en Reuniones & IA)."
+                : "Gemini API configurada (\(geminiAPIModel.isEmpty ? aiProvider.defaultModelPlaceholder : geminiAPIModel))."
+        case .openAIAPI:
+            let base = openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isLocal = base.contains("localhost") || base.contains("127.0.0.1") || base.contains("::1")
+            let modelName = openAIModel.isEmpty ? aiProvider.defaultModelPlaceholder : openAIModel
+            if isLocal {
+                return "Endpoint local OpenAI-compatible configurado (\(modelName))."
+            }
+            return openAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Falta tu API Key de OpenAI (configúrala en Reuniones & IA)."
+                : "OpenAI API configurada (\(modelName))."
+        }
     }
 
     var isWhisperModelInstalled: Bool {

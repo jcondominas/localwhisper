@@ -174,7 +174,8 @@ final class AppController: ObservableObject {
             }
 
             if mode == .email {
-                FloatingHUDController.shared.show(.formattingEmail)
+                let providerName = AppSettings.shared.aiProvider.shortName
+                FloatingHUDController.shared.show(.formattingEmail(providerName: providerName))
                 AntigravityEmailFormatter.shared.isFormattingLiveDictation = true
                 defer { AntigravityEmailFormatter.shared.isFormattingLiveDictation = false }
 
@@ -194,13 +195,13 @@ final class AppController: ObservableObject {
                     TextInjector.shared.inject(formattedEmail, keepInClipboard: AppSettings.shared.keepInClipboard)
                     FloatingHUDController.shared.show(.pasted(preview: "✉️ \(formattedEmail)"), autoDismissAfter: 2.2)
                 } catch {
-                    NSLog("[LocalFlow] Formateo de email con Antigravity falló: %@", error.localizedDescription)
+                    NSLog("[LocalFlow] Formateo de email con %@ falló: %@", providerName, error.localizedDescription)
                     // Graceful fallback: never lose the user's dictated text
                     self.lastDictatedText = text
                     DictationStore.shared.record(text: text, durationSeconds: result.duration, targetAppName: targetApp)
                     TextInjector.shared.inject(text, keepInClipboard: AppSettings.shared.keepInClipboard)
                     FloatingHUDController.shared.show(
-                        .error(message: "Antigravity falló (pegado original): \(error.localizedDescription)"),
+                        .error(message: "Error \(providerName) (pegado original): \(error.localizedDescription)"),
                         autoDismissAfter: 4.0
                     )
                 }
@@ -296,7 +297,7 @@ final class AppController: ObservableObject {
                     }
                     sendNotification(
                         title: "Reunión transcrita: \(note.appName)",
-                        body: "Lista en Notas de LocalFlow para resumir con Antigravity."
+                        body: "Lista en Notas de LocalFlow para resumir con \(AppSettings.shared.aiProvider.shortName)."
                     )
                 }
             } else {
