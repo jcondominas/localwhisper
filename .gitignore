@@ -1,0 +1,22 @@
+# SwiftPM & build artifacts
+.build/
+.swiftpm/
+build/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+
+# macOS
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Python
+__pycache__/
+*.pyc
+
+# Local models & user data
+*.bin
+*.wav
+*.caf
