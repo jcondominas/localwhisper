@@ -7,9 +7,11 @@ struct MenuBarView: View {
     @ObservedObject var permissions = PermissionsManager.shared
     @ObservedObject var noteStore = NoteStore.shared
     @ObservedObject var dictationStore = DictationStore.shared
+    @ObservedObject var emailFormatter = AntigravityEmailFormatter.shared
 
     @Environment(\.openWindow) private var openWindow
     @State private var copiedID: UUID?
+    @State private var formattedID: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -100,19 +102,54 @@ struct MenuBarView: View {
 
             // Dictation quick info + recent 3 dictations
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(spacing: 6) {
                     Label("Últimos dictados", systemImage: "mic.fill")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text(settings.hotkey.displayName)
-                        .font(.caption.monospaced())
-                        .padding(.horizontal, 6)
+                    Text(settings.hotkey.shortBadge)
+                        .font(.caption2.monospaced())
+                        .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+                        .help("Dictado normal: \(settings.hotkey.displayName)")
+                    if settings.emailHotkey != .disabled {
+                        HStack(spacing: 2) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 8.5))
+                            Text(settings.emailHotkey.shortBadge)
+                                .font(.caption2.monospaced())
+                        }
+                        .foregroundStyle(.purple)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                        .help("Dictado Email IA: \(settings.emailHotkey.displayName)")
+                    }
+                }
+
+                // Quick email tone switcher
+                HStack(spacing: 6) {
+                    Label("Tono email:", systemImage: "envelope.badge")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Tono email", selection: $settings.emailTone) {
+                        ForEach(EmailTone.allCases) { tone in
+                            Text(tone.shortName).tag(tone)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .frame(width: 132)
                 }
 
                 if dictationStore.entries.isEmpty {
-                    Text("Mantén pulsado \(settings.hotkey.displayName) para dictar · Doble toque manos libres")
+                    Text(
+                        settings.emailHotkey != .disabled
+                            ? "\(settings.hotkey.shortBadge) para dictar · \(settings.emailHotkey.shortBadge) para dictar email ✨"
+                            : "Mantén pulsado \(settings.hotkey.displayName) para dictar · Doble toque manos libres"
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -123,11 +160,50 @@ struct MenuBarView: View {
                                     Text(entry.text)
                                         .font(.caption)
                                         .lineLimit(1)
-                                    Text("\(entry.formattedTime) · \(entry.targetAppName)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                    HStack(spacing: 4) {
+                                        Text("\(entry.formattedTime) · \(entry.targetAppName)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                        if entry.formattedAsEmail {
+                                            Text("✨ Email")
+                                                .font(.caption2.weight(.medium))
+                                                .foregroundStyle(.purple)
+                                        }
+                                    }
                                 }
                                 Spacer()
+                                if emailFormatter.formattingEntryID == entry.id {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Button {
+                                        Task {
+                                            do {
+                                                _ = try await emailFormatter.formatHistoryEntry(entry, tone: settings.emailTone)
+                                                formattedID = entry.id
+                                                FloatingHUDController.shared.show(
+                                                    .pasted(preview: "✉️ Email formateado y copiado"),
+                                                    autoDismissAfter: 2.0
+                                                )
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                                    if formattedID == entry.id { formattedID = nil }
+                                                }
+                                            } catch {
+                                                FloatingHUDController.shared.show(
+                                                    .error(message: error.localizedDescription),
+                                                    autoDismissAfter: 3.5
+                                                )
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: formattedID == entry.id ? "checkmark" : "sparkles")
+                                            .font(.caption)
+                                            .foregroundStyle(formattedID == entry.id ? .green : .purple)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(emailFormatter.formattingEntryID != nil)
+                                    .help("Formatear como email (\(settings.emailTone.shortName)) y copiar")
+                                }
                                 Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(entry.text, forType: .string)

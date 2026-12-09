@@ -23,6 +23,80 @@ enum HotkeyOption: String, CaseIterable, Identifiable {
         case .rightCommand: return 54 // kVK_RightCommand
         }
     }
+
+    var shortBadge: String {
+        switch self {
+        case .fnKey: return "Fn"
+        case .rightOption: return "⌥ Der."
+        case .rightCommand: return "⌘ Der."
+        }
+    }
+}
+
+enum EmailHotkeyOption: String, CaseIterable, Identifiable {
+    case disabled = "disabled"
+    case rightOption = "rightOption"
+    case rightCommand = "rightCommand"
+    case fnKey = "fn"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .disabled: return "Desactivado (solo botón ✨ en historial)"
+        case .rightOption: return "Option derecha (⌥)"
+        case .rightCommand: return "Command derecha (⌘)"
+        case .fnKey: return "Fn (Globo)"
+        }
+    }
+
+    var shortBadge: String {
+        switch self {
+        case .disabled: return ""
+        case .rightOption: return "⌥ Der."
+        case .rightCommand: return "⌘ Der."
+        case .fnKey: return "Fn"
+        }
+    }
+
+    var hotkeyOption: HotkeyOption? {
+        switch self {
+        case .disabled: return nil
+        case .rightOption: return .rightOption
+        case .rightCommand: return .rightCommand
+        case .fnKey: return .fnKey
+        }
+    }
+}
+
+enum EmailTone: String, CaseIterable, Identifiable, Codable {
+    case formal = "formal"
+    case friendly = "friendly"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .formal: return "Formal (trabajo)"
+        case .friendly: return "Profesional cercano"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .formal: return "Formal"
+        case .friendly: return "Cercano"
+        }
+    }
+
+    var promptGuidance: String {
+        switch self {
+        case .formal:
+            return "Tono formal y profesional de trabajo: cortés, preciso, bien estructurado, con conectores claros y registro cuidado (evita expresiones coloquiales)."
+        case .friendly:
+            return "Tono profesional cercano: amable, claro, natural y directo, apropiado para compañeros de equipo o clientes habituales, manteniendo buena redacción y estructura."
+        }
+    }
 }
 
 enum TranscriptionEngine: String, CaseIterable, Identifiable {
@@ -91,7 +165,33 @@ final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
     @Published var hotkey: HotkeyOption {
-        didSet { UserDefaults.standard.set(hotkey.rawValue, forKey: "hotkey") }
+        didSet {
+            UserDefaults.standard.set(hotkey.rawValue, forKey: "hotkey")
+            // Prevent hotkey collision with dedicated email hotkey
+            if emailHotkey.hotkeyOption == hotkey {
+                emailHotkey = Self.fallbackEmailHotkey(avoiding: hotkey)
+            }
+        }
+    }
+
+    /// Dedicated hotkey for dictating directly into Antigravity email formatting mode
+    @Published var emailHotkey: EmailHotkeyOption {
+        didSet { UserDefaults.standard.set(emailHotkey.rawValue, forKey: "emailHotkey") }
+    }
+
+    /// Default tone for AI email formatting (Formal vs Profesional cercano)
+    @Published var emailTone: EmailTone {
+        didSet { UserDefaults.standard.set(emailTone.rawValue, forKey: "emailTone") }
+    }
+
+    /// Optional Antigravity model ID specifically for email formatting (empty falls back to agyModel / agy default)
+    @Published var emailAgyModel: String {
+        didSet { UserDefaults.standard.set(emailAgyModel, forKey: "emailAgyModel") }
+    }
+
+    /// Custom prompt template for formatting voice dictations into emails
+    @Published var emailPrompt: String {
+        didSet { UserDefaults.standard.set(emailPrompt, forKey: "emailPrompt") }
     }
 
     /// Active local transcription backend (Whisper Metal vs Cohere Transcribe 2.0 MLX)
@@ -199,10 +299,46 @@ final class AppSettings: ObservableObject {
     Sé fiel a la transcripción, corrige posibles errores menores de reconocimiento de voz por contexto y no inventes información que no aparezca.
     """
 
+    static let defaultEmailPrompt = """
+    Eres un asistente experto en redacción de correos electrónicos profesionales a partir de dictados por voz.
+    Transforma la siguiente transcripción hablada en un correo electrónico claro, natural y bien redactado, listo para enviar.
+
+    Reglas obligatorias:
+    1. Mantén exactamente el mismo idioma en el que está dictado el texto original (español, inglés, catalán, etc.).
+    2. Elimina muletillas, dudas, pausas y repeticiones del habla ("eh", "bueno", "o sea", "vale", arranques falsos). Si el hablante se corrige a mitad de frase, quédate solo con la intención final.
+    3. Estructura el correo con párrafos bien separados (puntos y aparte), buena puntuación, paréntesis para aclaraciones cuando convenga, conectores fluidos y listas con guiones si enumera varios puntos.
+    4. Conserva fielmente todos los datos, nombres, fechas, cifras, enlaces y peticiones del dictado sin inventar información.
+    5. Incluye un saludo y una despedida acordes al tono indicado si el mensaje tiene estructura de correo (salvo que sea claramente solo un párrafo suelto para pegar en medio de un borrador).
+    6. NO incluyas línea de "Asunto:"/"Subject:" a menos que el hablante la mencione explícitamente.
+    7. Devuelve ÚNICAMENTE el texto final del correo, sin explicaciones, sin comentarios previos ni bloques de código Markdown.
+    """
+
+    static func fallbackEmailHotkey(avoiding primary: HotkeyOption) -> EmailHotkeyOption {
+        switch primary {
+        case .fnKey: return .rightOption
+        case .rightOption: return .rightCommand
+        case .rightCommand: return .rightOption
+        }
+    }
+
     private init() {
         let defaults = UserDefaults.standard
         let savedHotkey = defaults.string(forKey: "hotkey").flatMap(HotkeyOption.init(rawValue:))
-        self.hotkey = savedHotkey ?? .fnKey
+        let resolvedHotkey = savedHotkey ?? .fnKey
+        self.hotkey = resolvedHotkey
+        let savedEmailHotkey = defaults.string(forKey: "emailHotkey").flatMap(EmailHotkeyOption.init(rawValue:))
+        let defaultEmailKey = Self.fallbackEmailHotkey(avoiding: resolvedHotkey)
+        if let savedEmailHotkey, savedEmailHotkey.hotkeyOption != resolvedHotkey {
+            self.emailHotkey = savedEmailHotkey
+        } else if savedEmailHotkey == .disabled {
+            self.emailHotkey = .disabled
+        } else {
+            self.emailHotkey = defaultEmailKey
+        }
+        let savedEmailTone = defaults.string(forKey: "emailTone").flatMap(EmailTone.init(rawValue:))
+        self.emailTone = savedEmailTone ?? .formal
+        self.emailAgyModel = defaults.string(forKey: "emailAgyModel") ?? ""
+        self.emailPrompt = defaults.string(forKey: "emailPrompt") ?? Self.defaultEmailPrompt
         let savedEngine = defaults.string(forKey: "transcriptionEngine").flatMap(TranscriptionEngine.init(rawValue:))
         #if arch(arm64)
         let defaultEngine: TranscriptionEngine = .cohereNano

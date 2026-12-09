@@ -8,6 +8,12 @@ struct DictationEntry: Codable, Identifiable, Equatable {
     let wordCount: Int
     let targetAppName: String
     var isStarred: Bool
+    var isEmailFormatted: Bool?
+    var rawText: String?
+
+    var formattedAsEmail: Bool {
+        isEmailFormatted ?? false
+    }
 
     var formattedTime: String {
         let f = DateFormatter()
@@ -76,7 +82,13 @@ final class DictationStore: ObservableObject {
     }
 
     @discardableResult
-    func record(text: String, durationSeconds: TimeInterval, targetAppName: String) -> DictationEntry {
+    func record(
+        text: String,
+        durationSeconds: TimeInterval,
+        targetAppName: String,
+        isEmailFormatted: Bool = false,
+        rawText: String? = nil
+    ) -> DictationEntry {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let words = trimmed.split { $0.isWhitespace || $0.isNewline }.count
         let entry = DictationEntry(
@@ -86,7 +98,9 @@ final class DictationStore: ObservableObject {
             durationSeconds: max(0.5, durationSeconds),
             wordCount: words,
             targetAppName: targetAppName.isEmpty ? "macOS" : targetAppName,
-            isStarred: false
+            isStarred: false,
+            isEmailFormatted: isEmailFormatted ? true : nil,
+            rawText: isEmailFormatted ? rawText : nil
         )
         entries.insert(entry, at: 0)
         if entries.count > maxEntries {
@@ -94,6 +108,27 @@ final class DictationStore: ObservableObject {
         }
         persist()
         return entry
+    }
+
+    func updateFormattedEmail(id: UUID, formattedText: String) {
+        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = formattedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if entries[idx].rawText == nil {
+            entries[idx].rawText = entries[idx].text
+        }
+        entries[idx].text = trimmed
+        entries[idx].isEmailFormatted = true
+        persist()
+    }
+
+    func revertToOriginal(id: UUID) {
+        guard let idx = entries.firstIndex(where: { $0.id == id }),
+              let original = entries[idx].rawText else { return }
+        entries[idx].text = original
+        entries[idx].rawText = nil
+        entries[idx].isEmailFormatted = nil
+        persist()
     }
 
     func toggleStar(id: UUID) {

@@ -73,7 +73,7 @@ final class AntigravitySummarizer: ObservableObject {
             Transcripción completa:
             \(transcript)
             """
-            summary = try await runAgyCLI(agyPath: agyPath, model: model, prompt: fullPrompt)
+            summary = try await Self.runAgyCLI(agyPath: agyPath, model: model, prompt: fullPrompt)
         } else {
             // Hierarchical Map-Reduce for long (2h–4h+) meetings: avoids macOS ARG_MAX and improves recall
             let blocks = Self.splitTranscript(transcript, maxChars: mapChunkTargetChars)
@@ -93,7 +93,7 @@ final class AntigravitySummarizer: ObservableObject {
                 Transcripción del bloque \(idx + 1)/\(blocks.count):
                 \(block)
                 """
-                let partial = try await runAgyCLI(agyPath: agyPath, model: model, prompt: mapPrompt)
+                let partial = try await Self.runAgyCLI(agyPath: agyPath, model: model, prompt: mapPrompt)
                 partialSummaries.append("### Bloque \(idx + 1)/\(blocks.count)\n\(partial)")
             }
 
@@ -117,7 +117,7 @@ final class AntigravitySummarizer: ObservableObject {
 
             \(combined)
             """
-            summary = try await runAgyCLI(agyPath: agyPath, model: model, prompt: reducePrompt)
+            summary = try await Self.runAgyCLI(agyPath: agyPath, model: model, prompt: reducePrompt)
         }
 
         let modelLabel = model.isEmpty ? "Antigravity" : model
@@ -158,7 +158,7 @@ final class AntigravitySummarizer: ObservableObject {
         return chunks
     }
 
-    private static func resolveAgyPath(preferred: String) -> String? {
+    static func resolveAgyPath(preferred: String) -> String? {
         let candidates = [
             preferred,
             NSHomeDirectory() + "/.local/bin/agy",
@@ -168,7 +168,29 @@ final class AntigravitySummarizer: ObservableObject {
         return candidates.first { !$0.isEmpty && FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    private func runAgyCLI(agyPath: String, model: String, prompt: String) async throws -> String {
+    static func runAgyCLI(
+        agyPath: String,
+        model: String,
+        prompt: String,
+        effort: String? = nil
+    ) async throws -> String {
+        do {
+            return try await executeAgyCLI(agyPath: agyPath, model: model, prompt: prompt, effort: effort)
+        } catch {
+            // If an optional --effort flag is unsupported by an older agy or model, retry cleanly without it
+            if effort != nil {
+                return try await executeAgyCLI(agyPath: agyPath, model: model, prompt: prompt, effort: nil)
+            }
+            throw error
+        }
+    }
+
+    private static func executeAgyCLI(
+        agyPath: String,
+        model: String,
+        prompt: String,
+        effort: String?
+    ) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
@@ -180,6 +202,9 @@ final class AntigravitySummarizer: ObservableObject {
                 ]
                 if !model.isEmpty {
                     args.append(contentsOf: ["--model", model])
+                }
+                if let effort, !effort.isEmpty {
+                    args.append(contentsOf: ["--effort", effort])
                 }
                 args.append("--print=\(prompt)")
 

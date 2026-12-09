@@ -80,13 +80,13 @@ final class AppController: ObservableObject {
             }
         }
 
-        // Wire Fn Hotkey -> Dictation
-        hotkeyMonitor.onStartDictation = { [weak self] handsFree in
-            self?.beginDictation(handsFree: handsFree)
+        // Wire Hotkeys -> Dictation (Normal & Email AI mode)
+        hotkeyMonitor.onStartDictation = { [weak self] handsFree, mode in
+            self?.beginDictation(handsFree: handsFree, mode: mode)
         }
-        hotkeyMonitor.onStopDictation = { [weak self] in
+        hotkeyMonitor.onStopDictation = { [weak self] mode in
             Task { @MainActor in
-                await self?.finishDictation()
+                await self?.finishDictation(mode: mode)
             }
         }
         hotkeyMonitor.onCancelDictation = { [weak self] in
@@ -126,9 +126,9 @@ final class AppController: ObservableObject {
         requestNotificationsIfBundled()
     }
 
-    // MARK: - Fn Dictation Flow
+    // MARK: - Fn / Email Dictation Flow
 
-    private func beginDictation(handsFree: Bool) {
+    private func beginDictation(handsFree: Bool, mode: DictationMode) {
         guard AppSettings.shared.isModelInstalled else {
             let msg = AppSettings.shared.transcriptionEngine.isCohere
                 ? "Instala primero el entorno MLX de Cohere en Ajustes → Motor IA"
@@ -143,14 +143,14 @@ final class AppController: ObservableObject {
 
         do {
             _ = try dictationRecorder.startRecording()
-            FloatingHUDController.shared.show(.listening(handsFree: handsFree))
+            FloatingHUDController.shared.show(.listening(handsFree: handsFree, isEmailMode: mode == .email))
         } catch {
             FloatingHUDController.shared.show(.error(message: error.localizedDescription), autoDismissAfter: 3.0)
             hotkeyMonitor.resetState()
         }
     }
 
-    private func finishDictation() async {
+    private func finishDictation(mode: DictationMode) async {
         guard let result = dictationRecorder.stopRecording() else {
             restoreHUDIfMeetingActive()
             return
@@ -173,13 +173,46 @@ final class AppController: ObservableObject {
                 return
             }
 
-            self.lastDictatedText = text
-            DictationStore.shared.record(text: text, durationSeconds: result.duration, targetAppName: targetApp)
-            TextInjector.shared.inject(text, keepInClipboard: AppSettings.shared.keepInClipboard)
-            FloatingHUDController.shared.show(.pasted(preview: text), autoDismissAfter: 1.8)
+            if mode == .email {
+                FloatingHUDController.shared.show(.formattingEmail)
+                AntigravityEmailFormatter.shared.isFormattingLiveDictation = true
+                defer { AntigravityEmailFormatter.shared.isFormattingLiveDictation = false }
+
+                do {
+                    let formattedEmail = try await AntigravityEmailFormatter.shared.formatEmail(
+                        rawText: text,
+                        targetAppName: targetApp
+                    )
+                    self.lastDictatedText = formattedEmail
+                    DictationStore.shared.record(
+                        text: formattedEmail,
+                        durationSeconds: result.duration,
+                        targetAppName: targetApp,
+                        isEmailFormatted: true,
+                        rawText: text
+                    )
+                    TextInjector.shared.inject(formattedEmail, keepInClipboard: AppSettings.shared.keepInClipboard)
+                    FloatingHUDController.shared.show(.pasted(preview: "✉️ \(formattedEmail)"), autoDismissAfter: 2.2)
+                } catch {
+                    NSLog("[LocalFlow] Formateo de email con Antigravity falló: %@", error.localizedDescription)
+                    // Graceful fallback: never lose the user's dictated text
+                    self.lastDictatedText = text
+                    DictationStore.shared.record(text: text, durationSeconds: result.duration, targetAppName: targetApp)
+                    TextInjector.shared.inject(text, keepInClipboard: AppSettings.shared.keepInClipboard)
+                    FloatingHUDController.shared.show(
+                        .error(message: "Antigravity falló (pegado original): \(error.localizedDescription)"),
+                        autoDismissAfter: 4.0
+                    )
+                }
+            } else {
+                self.lastDictatedText = text
+                DictationStore.shared.record(text: text, durationSeconds: result.duration, targetAppName: targetApp)
+                TextInjector.shared.inject(text, keepInClipboard: AppSettings.shared.keepInClipboard)
+                FloatingHUDController.shared.show(.pasted(preview: text), autoDismissAfter: 1.8)
+            }
 
             if meetingRecorder.isRecording {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
                     self?.restoreHUDIfMeetingActive()
                 }
             }

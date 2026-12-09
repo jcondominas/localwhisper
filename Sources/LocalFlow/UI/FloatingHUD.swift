@@ -3,8 +3,9 @@ import AppKit
 
 enum HUDState: Equatable {
     case hidden
-    case listening(handsFree: Bool)
+    case listening(handsFree: Bool, isEmailMode: Bool = false)
     case transcribing
+    case formattingEmail
     case pasted(preview: String)
     case meetingRecording(appName: String, elapsed: String)
     case meetingTranscribing(appName: String)
@@ -106,19 +107,29 @@ struct FloatingHUDView: View {
             case .hidden:
                 EmptyView()
 
-            case .listening(let handsFree):
+            case .listening(let handsFree, let isEmailMode):
                 HStack(spacing: 10) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 9, height: 9)
+                    if isEmailMode {
+                        Image(systemName: "envelope.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.purple)
+                    } else {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 9, height: 9)
+                    }
                     AudioBarsView(level: controller.audioLevel)
-                    Text(handsFree ? "Escuchando (manos libres)" : "Escuchando...")
+                    Text(
+                        isEmailMode
+                            ? (handsFree ? "Dictando email (manos libres)" : "Dictando email...")
+                            : (handsFree ? "Escuchando (manos libres)" : "Escuchando...")
+                    )
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(pillBackground)
+                .background(pillBackground(isAI: isEmailMode))
 
             case .transcribing:
                 HStack(spacing: 10) {
@@ -132,6 +143,22 @@ struct FloatingHUDView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(pillBackground)
+
+            case .formattingEmail:
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .colorScheme(.dark)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.purple)
+                    Text("Formateando email con Antigravity...")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(pillBackground(isAI: true))
 
             case .pasted(let preview):
                 HStack(spacing: 8) {
@@ -225,11 +252,15 @@ struct FloatingHUDView: View {
     }
 
     private var pillBackground: some View {
+        pillBackground(isAI: false)
+    }
+
+    private func pillBackground(isAI: Bool) -> some View {
         Capsule()
-            .fill(Color.black.opacity(0.84))
+            .fill(Color.black.opacity(isAI ? 0.88 : 0.84))
             .overlay(
                 Capsule()
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                    .strokeBorder(isAI ? Color.purple.opacity(0.65) : Color.white.opacity(0.16), lineWidth: isAI ? 1.2 : 1)
             )
     }
 }

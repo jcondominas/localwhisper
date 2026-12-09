@@ -1,15 +1,21 @@
 import Foundation
 import AppKit
 
-/// Monitors the chosen modifier hotkey (Fn by default) for:
+enum DictationMode: Equatable {
+    case normal
+    case email
+}
+
+/// Monitors the chosen modifier hotkeys (Fn for normal dictation, plus optional dedicated
+/// hotkey like Right Option for AI-formatted Email dictation):
 /// - Push-to-Talk: Hold key -> speak -> release to transcribe
 /// - Hands-Free Toggle: Quick double-tap -> speak -> single tap to stop
-/// - Combo protection: If another key is pressed while holding Fn (e.g. Fn+Delete), cancels dictation
+/// - Combo protection: If another key is pressed while holding the hotkey (e.g. Fn+Delete, Option+2), cancels dictation
 /// - Escape key cancels active dictation
 @MainActor
 final class HotkeyMonitor {
-    var onStartDictation: ((_ handsFree: Bool) -> Void)?
-    var onStopDictation: (() -> Void)?
+    var onStartDictation: ((_ handsFree: Bool, _ mode: DictationMode) -> Void)?
+    var onStopDictation: ((_ mode: DictationMode) -> Void)?
     var onCancelDictation: (() -> Void)?
 
     private var globalFlagsMonitor: Any?
@@ -18,10 +24,13 @@ final class HotkeyMonitor {
     private var localKeyDownMonitor: Any?
 
     private var isHotkeyDown = false
+    private var activeHotkeyOption: HotkeyOption?
+    private var activeMode: DictationMode = .normal
     private var isRecording = false
     private var isHandsFree = false
     private var pressStartTime: Date?
     private var lastQuickTapTime: Date?
+    private var lastQuickTapMode: DictationMode?
     private var usedAsCombo = false
 
     private let doubleTapWindow: TimeInterval = 0.38
@@ -72,6 +81,7 @@ final class HotkeyMonitor {
         isRecording = false
         isHandsFree = false
         isHotkeyDown = false
+        activeHotkeyOption = nil
         usedAsCombo = false
     }
 
@@ -86,43 +96,64 @@ final class HotkeyMonitor {
         }
     }
 
-    private func handleFlagsChanged(_ event: NSEvent) {
-        let option = AppSettings.shared.hotkey
-        guard event.keyCode == option.keyCode else { return }
+    private func matchMonitoredKey(keyCode: UInt16) -> (mode: DictationMode, option: HotkeyOption)? {
+        let settings = AppSettings.shared
+        let primary = settings.hotkey
+        if keyCode == primary.keyCode {
+            return (.normal, primary)
+        }
+        if let emailOpt = settings.emailHotkey.hotkeyOption,
+           emailOpt != primary,
+           keyCode == emailOpt.keyCode {
+            return (.email, emailOpt)
+        }
+        return nil
+    }
 
-        let nowActive = isTargetModifierActive(for: option, flags: event.modifierFlags)
+    private func handleFlagsChanged(_ event: NSEvent) {
+        guard let matched = matchMonitoredKey(keyCode: event.keyCode) else { return }
+
+        let nowActive = isTargetModifierActive(for: matched.option, flags: event.modifierFlags)
 
         if nowActive && !isHotkeyDown {
             // Key pressed down
             isHotkeyDown = true
+            activeHotkeyOption = matched.option
             usedAsCombo = false
             pressStartTime = Date()
 
             if isRecording && isHandsFree {
-                // Single tap stops hands-free dictation
+                // Single tap stops hands-free dictation (preserving its mode)
+                let modeToStop = activeMode
                 isRecording = false
                 isHandsFree = false
-                onStopDictation?()
+                onStopDictation?(modeToStop)
                 return
             }
 
-            // Check for double-tap (starts hands-free)
-            if let lastTap = lastQuickTapTime, Date().timeIntervalSince(lastTap) <= doubleTapWindow {
+            // Check for double-tap on the same key (starts hands-free in that mode)
+            if let lastTap = lastQuickTapTime,
+               lastQuickTapMode == matched.mode,
+               Date().timeIntervalSince(lastTap) <= doubleTapWindow {
                 lastQuickTapTime = nil
+                lastQuickTapMode = nil
                 isRecording = true
                 isHandsFree = true
-                onStartDictation?(true)
+                activeMode = matched.mode
+                onStartDictation?(true, matched.mode)
                 return
             }
 
             // Start push-to-talk immediately for minimal latency
             isRecording = true
             isHandsFree = false
-            onStartDictation?(false)
+            activeMode = matched.mode
+            onStartDictation?(false, matched.mode)
 
-        } else if !nowActive && isHotkeyDown {
+        } else if !nowActive && isHotkeyDown && activeHotkeyOption == matched.option {
             // Key released
             isHotkeyDown = false
+            activeHotkeyOption = nil
             let heldDuration = pressStartTime.map { Date().timeIntervalSince($0) } ?? 0
             pressStartTime = nil
 
@@ -137,14 +168,17 @@ final class HotkeyMonitor {
             }
 
             if isRecording {
+                let finishedMode = activeMode
                 isRecording = false
                 if heldDuration < quickTapMaxDuration {
                     // Quick tap: cancel tiny capture and arm double-tap detection
                     lastQuickTapTime = Date()
+                    lastQuickTapMode = finishedMode
                     onCancelDictation?()
                 } else {
                     lastQuickTapTime = nil
-                    onStopDictation?()
+                    lastQuickTapMode = nil
+                    onStopDictation?(finishedMode)
                 }
             }
         }
@@ -159,7 +193,7 @@ final class HotkeyMonitor {
             return
         }
 
-        // If user is holding Fn and presses another key (e.g. Fn+Delete, Fn+Arrow), cancel push-to-talk
+        // If user is holding a dictation modifier and presses another key (e.g. Fn+Delete, Option+2), cancel push-to-talk
         if isHotkeyDown && isRecording && !isHandsFree {
             usedAsCombo = true
             isRecording = false

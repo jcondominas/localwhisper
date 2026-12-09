@@ -85,58 +85,131 @@ struct SettingsView: View {
         .frame(minWidth: embeddedInHub ? 600 : 580, minHeight: embeddedInHub ? 480 : 460)
     }
 
+    private var availableEmailHotkeys: [EmailHotkeyOption] {
+        EmailHotkeyOption.allCases.filter { opt in
+            opt.hotkeyOption != settings.hotkey
+        }
+    }
+
+    private var isAgyInstalled: Bool {
+        AntigravitySummarizer.resolveAgyPath(preferred: settings.agyPath) != nil
+    }
+
     private var generalTab: some View {
         Form {
-            Picker("Tecla de dictado:", selection: $settings.hotkey) {
-                ForEach(HotkeyOption.allCases) { opt in
-                    Text(opt.displayName).tag(opt)
+            Section("Dictado rápido (local)") {
+                Picker("Tecla de dictado normal:", selection: $settings.hotkey) {
+                    ForEach(HotkeyOption.allCases) { opt in
+                        Text(opt.displayName).tag(opt)
+                    }
                 }
-            }
 
-            if settings.hotkey == .fnKey {
-                HStack {
-                    Text("Consejo MacBook: en Ajustes del Sistema → Teclado, pon \"Al pulsar 🌐\" en \"No hacer nada\" para que no salte el selector de emojis.")
+                if settings.hotkey == .fnKey {
+                    HStack {
+                        Text("Consejo MacBook: en Ajustes del Sistema → Teclado, pon \"Al pulsar 🌐\" en \"No hacer nada\" para que no salte el selector de emojis.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Abrir Teclado") {
+                            permissions.openKeyboardSettings()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Picker("Idioma de transcripción:", selection: $settings.language) {
+                    Text("Automático (ES / EN / ...)").tag("auto")
+                    Text("Español (es)").tag("es")
+                    Text("Inglés (en)").tag("en")
+                    Text("Catalán (ca — solo Whisper)").tag("ca")
+                    Text("Francés (fr)").tag("fr")
+                    Text("Alemán (de)").tag("de")
+                    Text("Italiano (it)").tag("it")
+                    Text("Portugués (pt)").tag("pt")
+                }
+                .onChange(of: settings.language) { _, _ in
+                    if !settings.transcriptionEngine.isCohere {
+                        Task { await transcription.startActiveEngine() }
+                    }
+                }
+
+                if settings.transcriptionEngine.isCohere && !settings.isLanguageSupportedByActiveEngine {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(
+                            settings.isWhisperModelInstalled
+                                ? "Cohere Transcribe 2.0 no soporta Catalán (14 idiomas). LocalFlow usará Whisper automáticamente mientras tengas Catalán seleccionado."
+                                : "Cohere Transcribe 2.0 no soporta Catalán. Cambia el motor a Whisper o descarga el modelo Whisper en Motor IA."
+                        )
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Abrir Teclado") {
-                        permissions.openKeyboardSettings()
                     }
-                    .controlSize(.small)
                 }
+
+                Toggle("Mantener texto dictado en el portapapeles tras pegarlo", isOn: $settings.keepInClipboard)
             }
 
-            Picker("Idioma de transcripción:", selection: $settings.language) {
-                Text("Automático (ES / EN / ...)").tag("auto")
-                Text("Español (es)").tag("es")
-                Text("Inglés (en)").tag("en")
-                Text("Catalán (ca — solo Whisper)").tag("ca")
-                Text("Francés (fr)").tag("fr")
-                Text("Alemán (de)").tag("de")
-                Text("Italiano (it)").tag("it")
-                Text("Portugués (pt)").tag("pt")
-            }
-            .onChange(of: settings.language) { _, _ in
-                if !settings.transcriptionEngine.isCohere {
-                    Task { await transcription.startActiveEngine() }
+            Section("Modo Email con Antigravity (✨)") {
+                Picker("Tecla para dictar email:", selection: $settings.emailHotkey) {
+                    ForEach(availableEmailHotkeys) { opt in
+                        Text(opt.displayName).tag(opt)
+                    }
                 }
-            }
 
-            if settings.transcriptionEngine.isCohere && !settings.isLanguageSupportedByActiveEngine {
+                if settings.emailHotkey != .disabled {
+                    Text("Mantén pulsada **\(settings.emailHotkey.displayName)** para dictar (o doble toque manos libres): LocalFlow transcribe en local y pasa el texto por Antigravity CLI para eliminar muletillas y formatearlo como un correo profesional antes de pegarlo.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Picker("Tono por defecto:", selection: $settings.emailTone) {
+                    ForEach(EmailTone.allCases) { tone in
+                        Text(tone.displayName).tag(tone)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                TextField("Modelo de Antigravity (opcional):", text: $settings.emailAgyModel, prompt: Text("Mismo que Reuniones / Por defecto de agy"))
+                    .font(.caption.monospaced())
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Prompt de formateo de email:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Restaurar por defecto") {
+                            settings.emailPrompt = AppSettings.defaultEmailPrompt
+                        }
+                        .controlSize(.mini)
+                        .disabled(settings.emailPrompt == AppSettings.defaultEmailPrompt)
+                    }
+                    TextEditor(text: $settings.emailPrompt)
+                        .font(.caption)
+                        .frame(height: 110)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                }
+
                 HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    Image(systemName: isAgyInstalled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(isAgyInstalled ? .green : .orange)
                     Text(
-                        settings.isWhisperModelInstalled
-                            ? "Cohere Transcribe 2.0 no soporta Catalán (14 idiomas). LocalFlow usará Whisper automáticamente mientras tengas Catalán seleccionado."
-                            : "Cohere Transcribe 2.0 no soporta Catalán. Cambia el motor a Whisper o descarga el modelo Whisper en Motor IA."
+                        isAgyInstalled
+                            ? "Antigravity CLI (agy) detectado y listo para formatear emails."
+                            : "No se encontró agy en \(settings.agyPath). Configura la ruta en Reuniones & IA."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    Spacer()
+                    if !isAgyInstalled {
+                        Button("Configurar agy") {
+                            controller.selectedSettingsTab = .meetings
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
-
-            Toggle("Mantener texto dictado en el portapapeles tras pegarlo", isOn: $settings.keepInClipboard)
         }
         .formStyle(.grouped)
     }

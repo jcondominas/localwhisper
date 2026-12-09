@@ -240,10 +240,12 @@ struct HomeHubView: View {
     @ObservedObject var settings = AppSettings.shared
     @ObservedObject var permissions = PermissionsManager.shared
     @ObservedObject var cohere = CohereServerManager.shared
+    @ObservedObject var emailFormatter = AntigravityEmailFormatter.shared
 
     @State private var searchText = ""
     @State private var onlyStarred = false
     @State private var copiedID: UUID?
+    @State private var formattedCopiedID: UUID?
 
     private var filteredEntries: [DictationEntry] {
         store.entries.filter { entry in
@@ -292,22 +294,52 @@ struct HomeHubView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Bienvenido a LocalFlow")
                             .font(.system(size: 26, weight: .bold))
-                        Text("Mantén **\(settings.hotkey.displayName)** en cualquier app para dictar · Doble toque para manos libres")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        if settings.emailHotkey != .disabled {
+                            Text("Mantén **\(settings.hotkey.displayName)** para dictar · **\(settings.emailHotkey.displayName)** para dictar y formatear como email ✨")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Mantén **\(settings.hotkey.displayName)** en cualquier app para dictar · Doble toque para manos libres")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
 
-                    HStack(spacing: 6) {
-                        Image(systemName: "keyboard")
-                            .foregroundStyle(.secondary)
-                        Text(settings.hotkey.displayName)
-                            .font(.callout.monospaced().weight(.semibold))
+                    HStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "keyboard")
+                                .foregroundStyle(.secondary)
+                            Text(settings.hotkey.shortBadge)
+                                .font(.callout.monospaced().weight(.semibold))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.secondary.opacity(0.2)))
+                        .help("Dictado rápido local (\(settings.hotkey.displayName))")
+
+                        if settings.emailHotkey != .disabled {
+                            Button {
+                                controller.selectedSettingsTab = .dictation
+                                controller.selectedHubSection = .settings
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "sparkles")
+                                        .foregroundStyle(.purple)
+                                    Text("\(settings.emailHotkey.shortBadge) Email")
+                                        .font(.callout.monospaced().weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7)
+                                .background(Color.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.purple.opacity(0.35)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Modo Email con Antigravity (\(settings.emailHotkey.displayName)) · Tono: \(settings.emailTone.displayName)")
+                        }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.secondary.opacity(0.2)))
                 }
 
                 // Permissions warning banner (if anything missing)
@@ -376,12 +408,45 @@ struct HomeHubView: View {
                         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2)))
 
+                        Picker("Tono email", selection: $settings.emailTone) {
+                            ForEach(EmailTone.allCases) { tone in
+                                Text(tone.shortName).tag(tone)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 146)
+                        .help("Tono usado al formatear emails con Antigravity (Formal vs Profesional cercano)")
+
                         Toggle(isOn: $onlyStarred) {
                             Label("Favoritos", systemImage: onlyStarred ? "star.fill" : "star")
                                 .font(.caption.weight(.medium))
                         }
                         .toggleStyle(.button)
                         .controlSize(.small)
+                    }
+
+                    if let emailError = emailFormatter.lastError {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text(emailError)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            Spacer()
+                            Button {
+                                emailFormatter.lastError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                     }
 
                     if groupedEntries.isEmpty {
@@ -529,6 +594,18 @@ struct HomeHubView: View {
                     .background(Color.accentColor.opacity(0.12), in: Capsule())
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
+                if entry.formattedAsEmail {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 8.5, weight: .semibold))
+                        Text("Email")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.purple.opacity(0.14), in: Capsule())
+                    .foregroundStyle(.purple)
+                }
             }
             .frame(width: 96, alignment: .leading)
 
@@ -546,6 +623,64 @@ struct HomeHubView: View {
 
             // Action buttons
             HStack(spacing: 6) {
+                let isFormattingThis = emailFormatter.formattingEntryID == entry.id
+                Button {
+                    formatEntryAsEmail(entry, tone: settings.emailTone)
+                } label: {
+                    if isFormattingThis {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("Email...")
+                                .font(.caption2.weight(.medium))
+                        }
+                    } else if formattedCopiedID == entry.id {
+                        Label("Email copiado", systemImage: "checkmark")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.purple)
+                    } else {
+                        Label(entry.formattedAsEmail ? "Re-formatear" : "Email", systemImage: "sparkles")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.purple)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(emailFormatter.formattingEntryID != nil)
+                .help("Formatear como email (\(settings.emailTone.displayName)) con Antigravity y copiar al portapapeles. Clic derecho para elegir tono.")
+                .contextMenu {
+                    Button {
+                        formatEntryAsEmail(entry, tone: .formal)
+                    } label: {
+                        Label("Formatear como email Formal", systemImage: "sparkles")
+                    }
+                    Button {
+                        formatEntryAsEmail(entry, tone: .friendly)
+                    } label: {
+                        Label("Formatear como email Profesional cercano", systemImage: "sparkles")
+                    }
+                    if entry.rawText != nil {
+                        Divider()
+                        Button {
+                            store.revertToOriginal(id: entry.id)
+                        } label: {
+                            Label("Restaurar transcripción original", systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                }
+
+                if entry.rawText != nil {
+                    Button {
+                        store.revertToOriginal(id: entry.id)
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Restaurar transcripción original sin formatear")
+                }
+
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(entry.text, forType: .string)
@@ -590,6 +725,20 @@ struct HomeHubView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
+    }
+
+    private func formatEntryAsEmail(_ entry: DictationEntry, tone: EmailTone) {
+        Task {
+            do {
+                _ = try await emailFormatter.formatHistoryEntry(entry, tone: tone)
+                formattedCopiedID = entry.id
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    if formattedCopiedID == entry.id { formattedCopiedID = nil }
+                }
+            } catch {
+                // Error is published in emailFormatter.lastError and shown in the inline banner
+            }
+        }
     }
 
     private func formattedNumber(_ n: Int) -> String {
