@@ -1,93 +1,90 @@
 # LocalFlow
 
-App local y privada hecha a medida para **macOS (Apple Silicon)** con dictado rápido usando la tecla `Fn`, grabación automática de reuniones y resúmenes con 1 clic mediante Antigravity CLI (`agy`).
+A custom, local, privacy-first **macOS (Apple Silicon)** app for instant `Fn`-key dictation, automatic meeting recording, and one-click AI summaries via Antigravity CLI (`agy`).
 
 ---
 
-## Qué hace
+## Features
 
-1. **Panel de control (Hub)**
-   * **Inicio:** métricas en vivo (palabras dictadas, velocidad en ppm, tiempo ahorrado, racha diaria) + **historial buscable de todas tus transcripciones** agrupado por *Hoy / Ayer / Últimos 7 días*, con app de destino, copiar con 1 clic y favoritos.
-   * **Diccionario personal:** añade nombres propios, acrónimos o correcciones automáticas que se inyectan directamente en el contexto de Whisper.
-   * **Snippets de voz:** mapea una frase corta (ej. *"mi calendario"*, *"firma correo"*) a un bloque completo de texto que se expande automáticamente al dictar.
-   * **Estadísticas:** gráfico de actividad de los últimos 14 días y desglose de apps donde más dictas (100% en local).
+1. **Desktop Hub**
+   * **Home:** live metrics (words dictated, WPM speed, estimated time saved, daily streak) + a **searchable history of all your transcriptions** grouped by *Today / Yesterday / Last 7 days*, with target app tags, one-click copy, and favorites.
+   * **Personal dictionary:** add proper nouns, acronyms, or automatic text replacements injected into Whisper context and applied as post-processing.
+   * **Voice snippets:** map a short trigger phrase (e.g., *"my calendar"*, *"email signature"*) to a full text block that expands automatically when dictated.
+   * **Stats:** 14-day activity chart and breakdown of the apps you dictate into most (100% local).
 
-2. **Dictado rápido con la tecla `Fn` (sin límite de palabras)**
-   * **Mantén pulsada `Fn`** → aparece una píldora flotante abajo con barras de audio → hablas → **sueltas `Fn`** → transcribe en local (**Whisper Metal** o **Cohere Transcribe 2.0 / 2.0 Nano en MLX**) y pega automáticamente en el campo donde tienes el cursor.
-   * **Doble toque a `Fn`** → modo manos libres (un toque para detener).
-   * Protección de combinaciones: si pulsas `Fn + Delete` u otra tecla mientras mantienes `Fn`, cancela el dictado.
-   * En **Ajustes → Motor IA** puedes alternar entre **Whisper `large-v3-turbo` (Metal)** (100+ idiomas incl. Catalán), **Cohere Transcribe 2.0 Nano (MLX, ~560 MB)** y **Cohere Transcribe 2.0 (MLX, ~2.57 GB)** con modo **Limpio (`clean`)** o **Literal (`verbatim`)**.
-   * Puedes cambiar la tecla (`Fn`, `Option derecha`, `Command derecha`) y el idioma en **Ajustes**.
+2. **Instant `Fn`-key dictation (no word limits)**
+   * **Hold `Fn`** → a floating pill appears at the bottom with live audio bars → speak → **release `Fn`** → transcribes locally (**Cohere Transcribe 2.0 / 2.0 Nano on MLX** or **Whisper Metal**) and pastes directly into your focused text field.
+   * **Double-tap `Fn`** → hands-free mode (single tap to stop).
+   * Shortcut protection: pressing `Fn + Delete` or another key while holding `Fn` cancels dictation cleanly.
+   * Switch between **Cohere Transcribe 2.0 Nano (MLX, ~560 MB)**, **Cohere Transcribe 2.0 (MLX, ~2.57 GB)** (with **Clean** or **Verbatim** modes), and **Whisper `large-v3-turbo` (Metal)** (100+ languages incl. Catalan) in **Settings → Motor IA**.
+   * Customize the trigger key (`Fn`, `Right Option`, `Right Command`) and language in **Settings**.
 
-3. **Detección y grabación automática de reuniones**
-   * Detecta automáticamente cuando entras en **Google Meet, Slack Huddle, Zoom, Microsoft Teams, FaceTime, Discord o Webex** (sin drivers virtuales de audio ni bots en la llamada).
-   * Graba en doble pista (funciona también con AirPods): **tu micrófono (`Tú`)** + **audio del sistema vía `ScreenCaptureKit` (`Participantes`)**.
-   * Fusiona ambas pistas cronológicamente y guarda cada reunión como archivo Markdown en `~/Documents/LocalFlow/Meetings/`.
-   * También incluye botón manual para grabar cualquier reunión presencial o de otra app.
+3. **Automatic meeting detection & dual-track recording**
+   * Automatically detects when you join **Google Meet, Slack Huddle, Zoom, Microsoft Teams, FaceTime, Discord, or Webex** (no virtual audio drivers and no bots joining your call).
+   * Dual-track capture (works with AirPods too): **your microphone** + **system audio via `ScreenCaptureKit`** (converted natively with macOS `afconvert`, no `ffmpeg` required).
+   * Merges both tracks chronologically into Markdown notes saved in `~/Documents/LocalFlow/Meetings/`.
+   * Also includes a manual record button for in-person meetings or any other app.
 
-4. **Resumen con 1 clic usando Antigravity CLI (`agy`)**
-   * Desde **Notas de Reuniones**, pulsa **✨ Resumir con Antigravity** (usa el modelo por defecto de `agy` o el que especifiques en Ajustes).
-   * Genera un resumen estructurado (*Resumen ejecutivo, Puntos clave, Decisiones tomadas y Action items*) y lo guarda dentro del mismo `.md`.
-   * También puedes resumir desde la terminal:
+4. **One-click summaries via Antigravity CLI (`agy`)**
+   * From **Meeting Notes**, click **✨ Summarize** (uses your default `agy` model or an optional model ID set in Settings).
+   * Generates a structured summary (*Executive Summary, Key Points, Decisions, and Action Items*) and saves it directly into the same `.md` file.
+   * Also available from the terminal:
      ```bash
-     ./scripts/summarize_meeting.sh ~/Documents/LocalFlow/Meetings/<nota>.md
+     ./scripts/summarize_meeting.sh ~/Documents/LocalFlow/Meetings/<note>.md
      ```
 
 ---
 
-## Instalación en un MacBook nuevo (para compañeros)
+## Installation (macOS)
 
-### Opción A: Instalador `.dmg` (sin terminal, sin Homebrew ni Xcode)
-1. Genera el instalador (o descárgalo si ya te lo han pasado):
-   ```bash
-   ./scripts/build_dmg.sh
-   ```
-   Esto crea `build/LocalFlow.dmg`.
-2. Abre **`LocalFlow.dmg`** y arrastra **`LocalFlow.app`** a la carpeta **`Applications`**.
-3. Abre **LocalFlow** desde Aplicaciones. *(La primera vez, si macOS avisa de desarrollador no verificado, ve a **Ajustes del Sistema → Privacidad y seguridad** y pulsa **Abrir de todos modos**.)*
-4. En la pantalla de Inicio de LocalFlow, pulsa **"Instalar Cohere Nano (1 clic)"** — la app descarga automáticamente el motor MLX y el modelo (~560 MB) sin necesitar Homebrew, Xcode, `git` ni `ffmpeg`.
+### Option A: `.dmg` installer (no Terminal, Homebrew, or Xcode needed)
+1. Download **`LocalFlow.dmg`** from [GitHub Releases](https://github.com/jcondominas/localwhisper/releases/latest) *(or build it yourself with `./scripts/build_dmg.sh`)*.
+2. Open **`LocalFlow.dmg`** and drag **`LocalFlow.app`** into **`Applications`**.
+3. Open **LocalFlow** from Applications.
+   > **First launch (macOS Gatekeeper):** Because the app is not notarized with a paid Apple Developer account, macOS will warn about an unverified developer the first time. Go to **System Settings → Privacy & Security** and click **Open Anyway** (one time only).
+4. On the **Home** screen, click **"Install Cohere Nano (1 click)"** — the app automatically downloads the MLX runtime and **Cohere Transcribe 2.0 Nano (~560 MB)** with zero Homebrew, Xcode, `git`, or `ffmpeg` required.
 
-### Opción B: Clonar y compilar desde código (1 comando)
+### Option B: Clone & build from source (1 command)
 
-#### Requisitos previos
-* **macOS 14 o superior** (recomendado Mac con chip Apple Silicon M1/M2/M3/M4 para transcripción instantánea con MLX/Metal).
-* **Homebrew** instalado ([brew.sh](https://brew.sh)).
-* **Xcode Command Line Tools** (si no las tienes, ejecuta `xcode-select --install`).
-* *(Opcional, solo para el botón de resumir con IA)*: **Antigravity CLI (`agy`)** instalado y autenticado (basta ejecutar `agy` una vez en la terminal para iniciar sesión). El dictado y la transcripción de reuniones funcionan 100% en local incluso sin `agy`.
+#### Prerequisites
+* **macOS 14+** (Apple Silicon M1/M2/M3/M4 recommended for MLX/Metal acceleration).
+* **Homebrew** ([brew.sh](https://brew.sh)).
+* **Xcode Command Line Tools** (`xcode-select --install`).
+* *(Optional, only for AI summaries)*: **Antigravity CLI (`agy`)** installed and signed in. Dictation and meeting transcription work 100% locally without `agy`.
 
-#### Clonar e instalar
+#### Clone & run setup
 ```bash
 git clone https://github.com/jcondominas/localwhisper.git
 cd localwhisper
 ./scripts/setup.sh
 ```
 
-El script `setup.sh` hace todo automáticamente:
-1. Instala `whisper-cpp` y `uv` vía Homebrew (si no los tienes).
-2. En Macs **Apple Silicon (M1/M2/M3/M4)**, crea el entorno Python MLX (`mlx-audio` con Python 3.11) y pre-descarga **Cohere Transcribe 2.0 Nano (MLX, ~560 MB)**, que queda activo por defecto.
-3. Descarga también el modelo **Whisper `large-v3-turbo` (~574 MB)** como respaldo automático (por ejemplo si dictas en Catalán u otros idiomas fuera de los 14 de Cohere).
-4. Compila y empaqueta `LocalFlow.app`.
-5. Copia `LocalFlow.app` a `/Applications/` y la abre en la barra de menú superior.
+`setup.sh` handles everything automatically:
+1. Installs `whisper-cpp` and `uv` via Homebrew (if missing).
+2. On **Apple Silicon**, creates the Python 3.11 MLX environment (`mlx-audio`) and pre-downloads **Cohere Transcribe 2.0 Nano (~560 MB)**, enabled by default.
+3. Also downloads **Whisper `large-v3-turbo` (~574 MB)** as an automatic fallback (e.g., for Catalan or languages outside Cohere's 14 supported languages).
+4. Builds and bundles `LocalFlow.app`.
+5. Installs `LocalFlow.app` into `/Applications/` and launches it.
 
-*(Si más adelante quieres el modelo grande **Cohere Transcribe 2.0** de 2.57 GB, solo selecciónalo en **Ajustes → Motor IA** y se descargará automáticamente.)*
-
----
-
-### Paso 2: Activar permisos en macOS (solo la primera vez)
-
-Haz clic en el **icono de onda de LocalFlow** en la barra superior de macOS:
-
-1. **Micrófono:** pulsa **Activar** en el aviso naranja (o en *Ajustes → Permisos*) para dictar y grabar tu voz.
-2. **Accesibilidad:** pulsa **Activar** → se abre *Ajustes del Sistema → Privacidad y seguridad → Accesibilidad* → enciende el interruptor de **LocalFlow** (si no aparece, pulsa **`+`** abajo a la izquierda y selecciona `/Applications/LocalFlow.app`). Necesario para detectar la tecla `Fn` y pegar el texto en el input activo.
-3. **Grabación de pantalla y audio del sistema:** ve a *Ajustes → Permisos* de LocalFlow y pulsa **Activar**. Necesario para grabar también la voz de los demás participantes en Google Meet, Slack o Zoom.
-4. **Tecla `Fn` (Globo) sin selector de emojis:** en *Ajustes → Dictado* pulsa **Abrir Teclado** (o ve a *Ajustes del Sistema → Teclado*) y cambia **"Al pulsar 🌐"** a **"No hacer nada"**.
-
-### Paso 3 (opcional): Arrancar automáticamente al encender el Mac
-Ve a *Ajustes del Sistema → General → Ítems de inicio y extensiones* → **Abrir al iniciar sesión** → pulsa **`+`** y añade `/Applications/LocalFlow.app`.
+*(If you later want the larger **Cohere Transcribe 2.0** 2.57 GB model, just select it in **Settings → Motor IA** and it downloads automatically.)*
 
 ---
 
-## Actualizar a una nueva versión
+### Grant macOS permissions (first time only)
+
+Click the **LocalFlow waveform icon** in the macOS menu bar:
+
+1. **Microphone:** click **Enable** on the orange banner (or in *Settings → Permissions*) to dictate and record your voice.
+2. **Accessibility:** click **Enable** → opens *System Settings → Privacy & Security → Accessibility* → toggle **LocalFlow** on (if missing, click **`+`** and add `/Applications/LocalFlow.app`). Required to detect the global `Fn` key and paste text into the active input.
+3. **Screen & System Audio Recording:** go to *Settings → Permissions* and click **Enable**. Required to capture other participants' audio in Google Meet, Slack, or Zoom.
+4. **Disable the `Fn` (Globe) emoji picker:** go to *System Settings → Keyboard* and set **"Press 🌐 key to"** to **"Do Nothing"**.
+
+### Optional: Launch at login
+Go to *System Settings → General → Login Items & Extensions* → **Open at Login** → click **`+`** and add `/Applications/LocalFlow.app`.
+
+---
+
+## Updating from source
 
 ```bash
 cd localwhisper
@@ -95,28 +92,28 @@ git pull
 ./scripts/setup.sh
 ```
 
-> **Nota de macOS sobre permisos al recompilar:** Si vas a hacer cambios en el código y recompilar a menudo, ejecuta una sola vez `./scripts/create_signing_cert.sh` para crear un certificado local persistente (`LocalFlow Dev`). A partir de ahí `build_app.sh` firmará siempre con ese certificado y macOS **no volverá a pedirte permisos al recompilar**.
-> Si compilas sin certificado (*ad-hoc*) y tras actualizar vuelve a pedir Accesibilidad aunque el interruptor salga en azul, ejecuta:
+> **macOS permissions note when rebuilding:** If you modify the code and rebuild frequently, run `./scripts/create_signing_cert.sh` once to create a persistent local code-signing certificate (`LocalFlow Dev`). From then on, `build_app.sh` signs with that certificate so macOS **won't reset your permissions on every rebuild**.
+> If you build ad-hoc without a persistent certificate and Accessibility stops responding after an update, reset it with:
 > ```bash
 > tccutil reset Accessibility com.localflow.app && pkill LocalFlow && sleep 1 && open /Applications/LocalFlow.app
 > ```
 
 ---
 
-## Estructura del proyecto
+## Project structure
 
-* `Sources/LocalFlow/Core/HotkeyMonitor.swift` — Monitor global de tecla `Fn` (hold y doble toque).
-* `Sources/LocalFlow/Core/WhisperServerManager.swift` — Gestión del servidor local `whisper-server` (Metal GPU) y filtrado de silencios/alucinaciones.
-* `Sources/LocalFlow/Core/CohereServerManager.swift` — Gestión del servidor local **Cohere Transcribe 2.0 / Nano** vía `mlx-audio` (Apple Silicon MLX).
-* `Sources/LocalFlow/Core/TranscriptionManager.swift` — Enrutador unificado entre Whisper y Cohere 2.0 (con respaldo automático a Whisper si se selecciona Catalán).
-* `Sources/LocalFlow/Core/MeetingDetector.swift` — Detección automática de Google Meet, Slack Huddle, Zoom, Teams, FaceTime, Discord y Webex.
-* `Sources/LocalFlow/Core/MeetingRecorder.swift` — Grabación en doble pista (`AVAudioRecorder` + `ScreenCaptureKit`) y fusión cronológica.
-* `Sources/LocalFlow/Core/AntigravitySummarizer.swift` — Invocación headless de `agy --print` para resumir reuniones.
-* `Sources/LocalFlow/UI/` — Barra de menú, píldora flotante HUD, ventana de Notas y Ajustes.
-* `scripts/` — `setup.sh`, `download_model.sh`, `install_cohere_mlx.sh`, `cohere_mlx_server.py`, `build_app.sh`, `build_dmg.sh` y `summarize_meeting.sh`.
+* `Sources/LocalFlow/Core/HotkeyMonitor.swift` — Global `Fn` key monitor (press-and-hold & double-tap).
+* `Sources/LocalFlow/Core/CohereServerManager.swift` — Local **Cohere Transcribe 2.0 / Nano** server manager via `mlx-audio` (Apple Silicon MLX).
+* `Sources/LocalFlow/Core/WhisperServerManager.swift` — Local `whisper-server` (Metal GPU) manager with silence/hallucination filtering.
+* `Sources/LocalFlow/Core/TranscriptionManager.swift` — Unified router between Cohere MLX and Whisper (with automatic fallback for unsupported languages).
+* `Sources/LocalFlow/Core/MeetingDetector.swift` — Automatic meeting detection for Google Meet, Slack Huddle, Zoom, Teams, FaceTime, Discord, and Webex.
+* `Sources/LocalFlow/Core/MeetingRecorder.swift` — Dual-track recording (`AVAudioRecorder` + `ScreenCaptureKit`), native `afconvert` conversion, and chronological merging.
+* `Sources/LocalFlow/Core/AntigravitySummarizer.swift` — Headless `agy --print` wrapper with hierarchical map-reduce chunking for long meetings.
+* `Sources/LocalFlow/UI/` — Menu bar popover, floating HUD pill, Hub dashboard, Meeting Notes, and Settings.
+* `scripts/` — `setup.sh`, `download_model.sh`, `install_cohere_mlx.sh`, `cohere_mlx_server.py`, `build_app.sh`, `build_dmg.sh`, and `summarize_meeting.sh`.
 
 ---
 
-## Licencia
+## License
 
-**[The Unlicense](LICENSE)** (dominio público): puedes hacer literalmente lo que quieras con este código (usarlo, copiarlo, modificarlo, romperlo, redistribuirlo). Está hecho con IA y se entrega *tal cual*, sin garantías ni responsabilidades de ningún tipo.
+**[The Unlicense](LICENSE)** (public domain): do literally whatever you want with this code — use it, copy it, modify it, break it, redistribute it. It was built by AI and is provided *as is*, with no warranties or liability of any kind.
